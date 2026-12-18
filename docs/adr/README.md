@@ -7,4 +7,6 @@ One line per decision, with its date and its status. Read the index, open only t
 | [001](001-test-strategy.md) | Test strategy: JVM unit tests, Robolectric UI, no end-to-end level | 2026-12-18 | active |
 | [002](002-check-and-static-analysis.md) | The check: one script, the ratchet pinned, Android Lint for the Kotlin code | 2026-12-18 | active |
 | [003](003-speak-orca-remote-protocol.md) | Dorsal speaks Orca's own remote protocol, paired by QR code | 2026-12-18 | active |
-| [004](004-stack.md) | The stack: Kotlin, Compose, manual injection, BouncyCastle | 2026-12-18 | active |
+| [004](004-stack.md) | The stack: Kotlin, Compose, manual injection, BouncyCastle | 2026-12-18 | active; its SDK levels superseded by 005 |
+| [005](005-build-toolchain.md) | The build: package, toolchain, SDK levels and test set-up | 2026-12-18 | active |
+| [006](006-layer-import-guard.md) | The layer import guard: a JUnit test over the sources | 2026-12-18 | active |
