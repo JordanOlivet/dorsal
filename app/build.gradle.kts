@@ -1,0 +1,64 @@
+plugins {
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.compose)
+}
+
+android {
+    namespace = "io.lakio.dorsal"
+    // The current Compose libraries require compile SDK 37.1 or later (ADR-005).
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
+    }
+
+    defaultConfig {
+        applicationId = "io.lakio.dorsal"
+        minSdk = 26
+        targetSdk = 37
+        versionCode = 1
+        versionName = "0.1.0"
+    }
+
+    buildFeatures {
+        compose = true
+    }
+
+    testOptions {
+        unitTests {
+            // Robolectric reads the merged resources and manifest of the app.
+            isIncludeAndroidResources = true
+            all { it.useJUnitPlatform() }
+        }
+    }
+
+    lint {
+        warningsAsErrors = true
+        // These report a newer release of a dependency or of the SDK: they turn red with the
+        // calendar, not with the code. Versions are raised on purpose (ADR-005).
+        disable += setOf("GradleDependency", "NewerVersionAvailable", "AndroidGradlePluginVersion", "OldTargetApi")
+    }
+}
+
+kotlin {
+    compilerOptions {
+        // A deprecation or an unchecked cast stops the build, as a lint warning does.
+        allWarningsAsErrors = true
+    }
+}
+
+dependencies {
+    implementation(libs.androidx.activity.compose)
+    implementation(platform(libs.compose.bom))
+    implementation(libs.compose.ui)
+    implementation(libs.compose.material3)
+
+    testImplementation(platform(libs.junit.bom))
+    testImplementation(libs.junit.jupiter)
+    testRuntimeOnly(libs.junit.platform.launcher)
+    // Robolectric runs on JUnit 4: its tests reach the JUnit platform through the vintage engine.
+    testImplementation(libs.junit4)
+    testRuntimeOnly(libs.junit.vintage.engine)
+    testImplementation(libs.robolectric)
+    testImplementation(platform(libs.compose.bom))
+    testImplementation(libs.compose.ui.test.junit4)
+    debugImplementation(libs.compose.ui.test.manifest)
+}
