@@ -1,0 +1,35 @@
+package io.lakio.dorsal.protocol.e2ee
+
+import org.bouncycastle.util.encoders.Hex
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Test
+
+// The transcript is pinned by Orca's own vector (MOBILE_E2EE_V2_VECTOR in
+// mobile-e2ee-v2-fixtures.ts at b57af16): the fixture's hello and ready must encode to 1347 bytes
+// hashing to ca6385…; the key-schedule test then derives the keys from that transcript.
+class TranscriptTest {
+
+    @Test
+    fun `the relay fixture transcript matches the Orca vector length`() {
+        assertEquals(1347, encodeTranscript(e2EEFixtureHandshake()).size)
+    }
+
+    @Test
+    fun `the relay fixture transcript hashes to the Orca vector hash`() {
+        val transcript = encodeTranscript(e2EEFixtureHandshake())
+        assertEquals(
+            "ca6385f8bbf64a223fdd59587bfb67e2373891ce9e6d85ab41df8b7a20a168e3",
+            Hex.toHexString(sha256(transcript))
+        )
+    }
+
+    @Test
+    fun `the direct variant drops the relay host id from both context blocks`() {
+        val direct = e2EEFixtureHandshake(
+            context = fixtureRelayContext.copy(transport = "direct", relayHostId = null)
+        )
+        // The relay host id is 16 bytes per context block, and "direct" is one byte longer than
+        // "relay": 1347 - 2 * 16 + 2.
+        assertEquals(1347 - 2 * 16 + 2, encodeTranscript(direct).size)
+    }
+}
