@@ -9,13 +9,13 @@
     uv run tools/check.py --update-baseline  # after a listed file shrank: lower its entry
 
 Every step runs even when one fails, so one run shows everything to fix. Exit code 1 when a
-step failed. The Android build's own steps — the compile, its unit tests, its Robolectric UI
-tests and its lint — join this list when the Gradle skeleton lands (roadmap R-1.2); until then
-the check is the ratchet and the analysis of the Python tools.
+step failed. The last step is the Android build: the compile, the unit tests with the Robolectric
+UI tests, and Android Lint.
 """
 from __future__ import annotations
 
 import argparse
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -27,14 +27,18 @@ REPO = Path(__file__).resolve().parents[1]
 RATCHET_COMMIT = "d882ea5f6681fc2729d9cd257b9eb30283b76ab2"  # its tag v1.0.21
 RATCHET = ["uvx", "--from", f"git+https://github.com/JordanOlivet/ci-workflows@{RATCHET_COMMIT}", "ratchet"]
 BASELINE = "ratchet-baseline.txt"
-# The source files held to the 600-line threshold and to the white space hygiene. The Kotlin,
-# Gradle and YAML pathspecs match nothing until the R-1.2 skeleton: the ratchet fails only when
-# no pathspec matches any file. The check and the update share this list, so an update never
-# drops an entry it no longer matches.
-SOURCE_PATHSPECS = ["*.kt", "*.kts", "*.gradle", "*.py", "*.sh", "*.bat", "*.yml", "*.yaml"]
+# The source files held to the 600-line threshold and to the white space hygiene: the code, the
+# build files, the Android resources and manifest. The ratchet fails only when no pathspec matches
+# any file, so a pathspec may wait for its first file. The check and the update share this list,
+# so an update never drops an entry it no longer matches.
+SOURCE_PATHSPECS = ["*.kt", "*.kts", "*.gradle", "*.toml", "*.properties", "*.xml", "*.py", "*.sh", "*.bat", "*.yml", "*.yaml"]
 # Static analysis of the Python tools (ADR-002), its files in ruff.toml. Pinned: a newer ruff
 # can add rules that fail the check. The Kotlin code's is Android Lint, in the Gradle build.
 RUFF = ["uvx", "ruff@0.17.6"]
+# The Android build through the Gradle wrapper (ADR-002, ADR-005). Lint fails on a warning too:
+# its configuration is in app/build.gradle.kts.
+GRADLEW = str(REPO / ("gradlew.bat" if os.name == "nt" else "gradlew"))
+ANDROID_TASKS = ["assembleDebug", "testDebugUnitTest", "lintDebug", "--console=plain"]
 
 STEPS: list[tuple[str, list[str]]] = [
     ("file sizes", [*RATCHET, "sizes", "--baseline", BASELINE, *SOURCE_PATHSPECS]),
@@ -42,6 +46,7 @@ STEPS: list[tuple[str, list[str]]] = [
     ("white space", [*RATCHET, "whitespace", *SOURCE_PATHSPECS]),
     ("roadmap", [*RATCHET, "roadmap", "docs/ROADMAP.md"]),
     ("Python analysis", [*RUFF, "check", "."]),
+    ("Android build, tests and lint", [GRADLEW, *ANDROID_TASKS]),
 ]
 
 
