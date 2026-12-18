@@ -1,6 +1,7 @@
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.kotlin.serialization)
 }
 
 android {
@@ -50,6 +51,11 @@ dependencies {
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
     implementation(libs.compose.material3)
+    // The Orca remote protocol stack (ADR-004): the WebSocket transport, the JSON envelopes,
+    // the cryptography the E2EE v2 handshake needs (R-1.7).
+    implementation(libs.okhttp)
+    implementation(libs.kotlinx.serialization.json)
+    implementation(libs.bouncycastle)
 
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)
