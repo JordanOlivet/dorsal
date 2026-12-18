@@ -8,8 +8,10 @@
   - [ ] R-1.7 Protocol spike: a JVM client pairs with a live Orca, passes the E2EE v2 handshake, lists repos, worktrees and agents
   - [ ] R-1.3 Domain and demo mode: the model instance → projects → worktrees → agents → conversations, 4 projects × 4 agents, simulated streaming, unit tests
   - [ ] R-1.4 MVP screens: dashboard, project selector, drawer, project detail, conversation, approvals, agent launch, diff review, add project, settings and instances
+  - [ ] R-1.8 Layer import guard for `ui`, with the view models (ADR-006)
   - [ ] R-1.5 Orca network client: QR pairing, the real protocol, reconnection, switchable in the settings
   - [ ] R-1.6 Finishing: notifications grouped by project, dark theme, loading/empty/error states, UI tests, self-review, final report
+- [ ] R-2 CI actions at their current majors: `actions/checkout`, `astral-sh/setup-uv`
 
 ## Dropped
 
