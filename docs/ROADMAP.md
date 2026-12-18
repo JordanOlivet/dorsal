@@ -2,12 +2,13 @@
 
 ## Planned
 
-- [~] R-1 Orca Mobile — the Android companion app of Orca (mission: docs/prompt-orca-android.md)
-  - [~] R-1.1 Framing: Orca research, the plan validated by the user, SPEC/ARCHITECTURE/PROTOCOL docs
+- [~] R-1 Dorsal — the Android companion app of Orca (mission: docs/prompt-orca-android.md)
+  - [x] R-1.1 Framing: Orca research, the plan validated by the user, SPEC/ARCHITECTURE/PROTOCOL docs
   - [ ] R-1.2 Gradle + Compose skeleton that compiles; the check runs the build, its unit tests and its lint
+  - [ ] R-1.7 Protocol spike: a JVM client pairs with a live Orca, passes the E2EE v2 handshake, lists repos, worktrees and agents
   - [ ] R-1.3 Domain and demo mode: the model instance → projects → worktrees → agents → conversations, 4 projects × 4 agents, simulated streaming, unit tests
-  - [ ] R-1.4 MVP screens: dashboard, project selector, drawer, conversation, approvals, agent launch, diff review, settings and instances
-  - [ ] R-1.5 Reference bridge and network client, switchable in the settings
+  - [ ] R-1.4 MVP screens: dashboard, project selector, drawer, project detail, conversation, approvals, agent launch, diff review, add project, settings and instances
+  - [ ] R-1.5 Orca network client: QR pairing, the real protocol, reconnection, switchable in the settings
   - [ ] R-1.6 Finishing: notifications grouped by project, dark theme, loading/empty/error states, UI tests, self-review, final report
 
 ## Dropped
