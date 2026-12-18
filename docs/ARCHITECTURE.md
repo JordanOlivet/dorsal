@@ -11,7 +11,7 @@ The decisions behind this file: ADR-003 (Dorsal speaks Orca's own remote protoco
 
 ## Layers and packages
 
-One Gradle module, `app`, the layers as packages under the app's root package (its name settled at R-1.2):
+One Gradle module, `app`, the layers as packages under the app's root package, `io.lakio.dorsal` (ADR-005):
 
 | Package | Holds | May import |
 |---------|-------|------------|
@@ -19,9 +19,9 @@ One Gradle module, `app`, the layers as packages under the app's root package (i
 | `protocol` | the pairing offer parser, the E2EE v2 handshake and framing, the RPC envelope, the method calls and their result types, the subscription router | `domain`, kotlinx.serialization, BouncyCastle; no Android, no OkHttp (the socket is an interface) |
 | `data` | `RemoteOrcaClient` (OkHttp WebSocket adapter + `protocol`), `DemoOrcaClient` (the scripted fleet and its simulated streaming), the snapshot cache, the instance store, the credential vault | `domain`, `protocol`, Android |
 | `ui` | the Compose screens, the view models, the theme, navigation | `domain`, Android |
-| `app` | the application container (manual constructor injection), notifications, the foreground service, the deep link `orca://pair` | everything |
+| `app` (the root package itself) | `MainActivity`, the application container (manual constructor injection), notifications, the foreground service, the deep link `orca://pair` | everything |
 
-The `domain` and `protocol` packages are the candidates for their own Gradle modules (pure Kotlin/JVM) when the app module grows; until then a Lint rule or the check guards their imports (settled at R-1.2).
+The `domain` and `protocol` packages are the candidates for their own Gradle modules (pure Kotlin/JVM) when the app module grows; until then a JUnit test over their sources, `LayerImportsTest`, guards their imports (ADR-006).
 
 ## Data model
 
