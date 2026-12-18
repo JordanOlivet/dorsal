@@ -1,8 +1,8 @@
 name: CI
 
 # The check of every commit and of every pull request (ADR-002): the same command a commit runs
-# and CI runs, `uv run tools/check.py`. The Android steps — the JDK, the SDK, the build, its
-# unit tests and its lint — join when the Gradle skeleton lands (roadmap R-1.2).
+# and CI runs, `uv run tools/check.py`, the Android build included. The runner's Android SDK
+# serves the build; AGP installs the compile platform it lacks (ADR-005).
 on:
   push:
     branches: [main]
@@ -13,6 +13,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      # Robolectric's Android 17 runtime needs Java 21 or later; AGP needs 17 or later.
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v6
       - uses: astral-sh/setup-uv@v5
       - name: Run the check
         run: uv run tools/check.py
