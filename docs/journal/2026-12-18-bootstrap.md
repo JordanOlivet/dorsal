@@ -19,6 +19,7 @@ The approach: write the repository files, initialise the ratchet baseline (empty
 - Repository files written: `.gitignore`, `.gitattributes`, `local.properties.example`, `tools/check.py`, `ruff.toml`, `.github/workflows/ci.yml`, `ratchet-baseline.txt` (initialised, empty), `CLAUDE.md`, `docs/adr/README.md` with ADR-001 (test strategy) and ADR-002 (the check), `docs/STATUS.md`, `docs/ROADMAP.md` (R-1 and its six sub-subjects), this journal. The mission prompt moved to `docs/prompt-orca-android.md`.
 - Branch `main` created from the empty `master`; the two commits go straight to it (the user's decision).
 - The check was seen failing once, then passing (evidence below).
+- The private GitHub repository `JordanOlivet/orca-android-app` created and `main` pushed, after the user's confirmation of 2026-12-18; the repository merges by rebase only, with the branch deleted on merge.
 
 ## Verified
 
@@ -29,9 +30,9 @@ The approach: write the repository files, initialise the ratchet baseline (empty
   - The demo files removed, the run passed (the line above). The demo files were never committed.
 - `ratchet-baseline.txt`: header only, 0 files over 600 lines — empty, as a new project's baseline stays.
 - The roadmap's R-1 line carries "(mission: docs/prompt-orca-android.md)", which the roadmap ratchet does not read as a plan link (its `PLAN_LINKS` regex matches `plan:` only); the 0 plan links in the run above confirm it.
+- CI ran green on the first push: run 50352212604, on `32f7ab2` (push event on `main`), conclusion success; the `Run the check` step passed. The workflow's Android steps join with R-1.2.
 
 ## Not verified
 
-- CI has not run: the GitHub repository does not exist yet (waiting for the user's confirmation to create it). `.github/workflows/ci.yml` is committed but unexercised; its Android steps join with R-1.2.
 - Nothing is compiled: no Gradle project yet (R-1.2). The build, unit test and lint steps join `STEPS` then.
 - Robolectric running the Compose UI tests on the JVM: not verified (no skeleton). ADR-001 sets its validation point at R-1.2, with instrumented tests as the fallback.
