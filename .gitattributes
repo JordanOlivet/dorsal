@@ -1,0 +1,3 @@
+# One newline style for every checkout: a Windows checkout and CI see the same files.
+* text=auto eol=lf
+*.bat text eol=crlf

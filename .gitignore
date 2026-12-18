@@ -1,0 +1,32 @@
+# Gradle / Android build output
+.gradle/
+build/
+out/
+local.properties
+*.apk
+*.aab
+*.keystore
+*.jks
+
+# IDE
+.idea/
+*.iml
+.vscode/
+
+# Python
+__pycache__/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Tooling
+# Claude Code: only the project skills are shared, so another machine works the same way
+.claude/
+!/.claude/
+/.claude/*
+!/.claude/skills/
+# autoharness usage counters change every session
+.claude/skills/**/.ledger.jsonl
+.claude/skills/**/.sidecar.json
+.claude/skills/**/.ledger.jsonl.lock

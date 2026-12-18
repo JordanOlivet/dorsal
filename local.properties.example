@@ -1,0 +1,5 @@
+# Machine-specific settings for the Android build. Copy this file to local.properties
+# (gitignored) and fill in the paths of this machine. Use forward slashes.
+
+# The Android SDK of this machine, read by the Gradle build when ANDROID_HOME is unset.
+sdk.dir=C:/Users/<you>/AppData/Local/Android/Sdk
