@@ -48,6 +48,7 @@ import io.lakio.dorsal.domain.Connection
 import io.lakio.dorsal.domain.ConnectionState
 import io.lakio.dorsal.domain.FleetCounters
 import io.lakio.dorsal.ui.components.stateLabel
+import io.lakio.dorsal.ui.components.themeTint
 import io.lakio.dorsal.ui.drawer.DrawerPanel
 import io.lakio.dorsal.ui.drawer.DrawerState
 import kotlinx.coroutines.launch
@@ -283,14 +284,18 @@ private fun StateBadge(state: AgentState) {
     )
 }
 
+// The state's colour beside its label: the mid tone on the light scheme, the brighter one on the
+// dark (docs/SPEC.md "Accessibility", R-1.6 N.5 — a mid tone on a dark surface falls under the
+// contrast the light surface gives the same colour).
+@Composable
 private fun stateTint(state: AgentState): Color = when (state) {
-    AgentState.PENDING -> Color(0xFF757575)
-    AgentState.RUNNING -> Color(0xFF1565C0)
-    AgentState.NEEDS_APPROVAL -> Color(0xFFE65100)
-    AgentState.NEEDS_REPLY -> Color(0xFF00838F)
-    AgentState.DONE -> Color(0xFF2E7D32)
-    AgentState.ERROR -> Color(0xFFC62828)
-    AgentState.STOPPED -> Color(0xFF616161)
+    AgentState.PENDING -> themeTint(Color(0xFF757575), Color(0xFFBDBDBD))
+    AgentState.RUNNING -> themeTint(Color(0xFF1565C0), Color(0xFF64B5F6))
+    AgentState.NEEDS_APPROVAL -> themeTint(Color(0xFFE65100), Color(0xFFFFB74D))
+    AgentState.NEEDS_REPLY -> themeTint(Color(0xFF00838F), Color(0xFF4DD0E1))
+    AgentState.DONE -> themeTint(Color(0xFF2E7D32), Color(0xFF81C784))
+    AgentState.ERROR -> themeTint(Color(0xFFC62828), Color(0xFFE57373))
+    AgentState.STOPPED -> themeTint(Color(0xFF616161), Color(0xFF9E9E9E))
 }
 
 /** The connection indicator (E.10): a coloured dot and the state's word in the top bar — a state

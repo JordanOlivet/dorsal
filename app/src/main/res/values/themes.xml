@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The window the Compose theme draws into: the launch background follows the theme, so a dark
+         phone does not flash white (R-1.6, N.5). The night colour variant holds the dark surface;
+         the style itself needs no night copy. -->
+    <style name="Theme.Dorsal" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/window_background</item>
+    </style>
+</resources>

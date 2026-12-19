@@ -33,13 +33,18 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import io.lakio.dorsal.domain.DiffLine
 import io.lakio.dorsal.domain.parseDiff
+import io.lakio.dorsal.ui.components.themeTint
 
 // The changes screen (docs/SPEC.md, screen 9): the worktree's changed files, the unified diff of
 // the one read — additions and deletions coloured, line numbers on the new side — and the actions
 // Orca offers: discard, commit and push, merge the linked pull request.
 
-private val ADDED_TINT = Color(0xFF2E7D32)
-private val DELETED_TINT = Color(0xFFC62828)
+// The diff's line colours: the mid tone on the light scheme, the brighter one on the dark, so the
+// line text keeps its contrast in both (R-1.6, N.5).
+private val ADDED_LIGHT = Color(0xFF2E7D32)
+private val ADDED_DARK = Color(0xFF81C784)
+private val DELETED_LIGHT = Color(0xFFC62828)
+private val DELETED_DARK = Color(0xFFE57373)
 
 /** The changes screen; every intent goes back to the view model that folded the state. */
 @Composable
@@ -137,8 +142,8 @@ fun ChangesScreen(
 @Composable
 private fun DiffRow(line: DiffLine) {
     val tint = when (line.kind) {
-        DiffLine.Kind.ADDED -> ADDED_TINT
-        DiffLine.Kind.DELETED -> DELETED_TINT
+        DiffLine.Kind.ADDED -> themeTint(ADDED_LIGHT, ADDED_DARK)
+        DiffLine.Kind.DELETED -> themeTint(DELETED_LIGHT, DELETED_DARK)
         DiffLine.Kind.CONTEXT -> MaterialTheme.colorScheme.onSurface
     }
     Row(modifier = Modifier.fillMaxWidth()) {
