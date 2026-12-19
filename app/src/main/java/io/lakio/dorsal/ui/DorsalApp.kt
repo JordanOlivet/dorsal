@@ -13,6 +13,8 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import io.lakio.dorsal.AppContainer
+import io.lakio.dorsal.ui.approvals.ApprovalsScreen
+import io.lakio.dorsal.ui.approvals.ApprovalsViewModel
 import io.lakio.dorsal.ui.conversation.ConversationScreen
 import io.lakio.dorsal.ui.conversation.ConversationViewModel
 import io.lakio.dorsal.ui.dashboard.DashboardScreen
@@ -58,6 +60,7 @@ fun DorsalApp(container: AppContainer) {
                     onQueryChange = drawer::setQuery,
                     onToggleStateGroup = dashboard::toggleStateGroup,
                     onSetProject = dashboard::setProject,
+                    onOpenApprovals = { navController.navigate(DorsalDestinations.APPROVALS) },
                     onOpenProject = { projectId -> navController.navigate(DorsalDestinations.project(projectId)) },
                     onOpenAgent = { sessionId -> navController.navigate(DorsalDestinations.conversation(sessionId)) },
                 )
@@ -79,7 +82,18 @@ fun DorsalApp(container: AppContainer) {
                     onBack = { navController.popBackStack() },
                 )
             }
-            composable(DorsalDestinations.APPROVALS) { PlaceholderScreen("Approvals") }
+            composable(DorsalDestinations.APPROVALS) {
+                val approvals: ApprovalsViewModel = viewModel(factory = ApprovalsViewModel.factory(container.fleet))
+                val state by approvals.state.collectAsState()
+                ApprovalsScreen(
+                    state = state,
+                    onRespondApproval = approvals::respondToApproval,
+                    onRespondQuestion = approvals::respondToQuestion,
+                    onSend = approvals::send,
+                    onOpenAgent = { sessionId -> navController.navigate(DorsalDestinations.conversation(sessionId)) },
+                    onBack = { navController.popBackStack() },
+                )
+            }
             composable(DorsalDestinations.NEW_AGENT) { PlaceholderScreen("New agent") }
             composable(DorsalDestinations.CHANGES) { PlaceholderScreen("Changes") }
             composable(DorsalDestinations.ADD_PROJECT) { PlaceholderScreen("Add project") }

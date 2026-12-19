@@ -84,6 +84,7 @@ class DashboardScreenTest {
                 onQueryChange = {},
                 onToggleStateGroup = { toggled += it },
                 onSetProject = { chosen += it },
+                onOpenApprovals = {},
                 onOpenProject = {},
                 onOpenAgent = { openedAgents += it },
             )
