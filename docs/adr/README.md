@@ -12,3 +12,4 @@ One line per decision, with its date and its status. Read the index, open only t
 | [006](006-layer-import-guard.md) | The layer import guard: a JUnit test over the sources | 2026-12-18 | active |
 | [007](007-integration-level.md) | The integration level: a fake Orca server replaying recorded exchanges | 2026-12-19 | active; supersedes 001 on the integration level |
 | [008](008-markdown-library.md) | The Markdown library: mikepenz's multiplatform-markdown-renderer, with -m3 and -code | 2026-12-19 | active |
+| [009](009-foreground-service.md) | The background watch: an opt-in foreground service of type specialUse | 2026-12-19 | active |
