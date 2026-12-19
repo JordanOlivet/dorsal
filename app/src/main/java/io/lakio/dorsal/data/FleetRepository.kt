@@ -15,15 +15,19 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 
 /**
  * Folds the client's snapshot into a [StateFlow] so a screen arriving late sees the fleet at once
  * (docs/ARCHITECTURE.md "Data flow"). The repository folds the source the container names — the
  * demo or a paired instance — so switching the source swaps the client underneath it (E.9); the
- * reads and the writes pass through to the current client, and the repository adds no logic of its
- * own. The view models derive their screen states from [snapshot] and do not know the source.
+ * reads and the writes pass through to the current client. [snapshotReceived] marks when the fleet
+ * first arrived: the repository's own initial empty snapshot is the placeholder, and the screens
+ * owe a loading state before it (R-1.6, N.6). The view models derive their screen states from
+ * [snapshot] and do not know the source.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class FleetRepository(
@@ -34,8 +38,14 @@ class FleetRepository(
 
     private val current = client
 
+    private val received = MutableStateFlow(false)
+
+    /** True from the client's first emission on: before it, the screens show the loading state. */
+    val snapshotReceived: StateFlow<Boolean> = received.asStateFlow()
+
     val snapshot: StateFlow<FleetSnapshot> = client
         .flatMapLatest { it.snapshot }
+        .onEach { received.value = true }
         .stateIn(
             scope = scope,
             started = SharingStarted.Eagerly,

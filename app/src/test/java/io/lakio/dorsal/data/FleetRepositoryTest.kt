@@ -18,11 +18,14 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 /** The repository folds the client's snapshot into a StateFlow and passes the rest through. */
@@ -46,6 +49,18 @@ class FleetRepositoryTest {
         client.fleet.value = fleet
         runCurrent()
         assertEquals(fleet, repository.snapshot.value)
+    }
+
+    @Test
+    fun `the repository marks when the fleet first arrived`() = runTest {
+        val client = FakeOrcaClient()
+        val repository = FleetRepository(client, backgroundScope)
+        runCurrent()
+        assertFalse(repository.snapshotReceived.value, "the repository's placeholder counts as arrived")
+
+        client.fleet.value = fleetOf("p1", "First")
+        runCurrent()
+        assertTrue(repository.snapshotReceived.value)
     }
 
     @Test
@@ -115,10 +130,15 @@ class FleetRepositoryTest {
         agents = emptyList(),
     )
 
-    /** The client the repository is wired to: a snapshot the test sets, and the calls it records. */
+    /** The client the repository is wired to: a snapshot the test sets, and the calls it records.
+     * It speaks only when it has a fleet, as the real clients do — the demo starts on its fleet,
+     * the remote one emits its first fold or its cache (RemoteOrcaClient) — so the repository's
+     * "first arrival" mark means what it means in production (R-1.6, N.6). */
     private class FakeOrcaClient : OrcaClient {
-        val fleet = MutableStateFlow(FleetSnapshot(emptyList(), emptyList(), emptyList()))
-        override val snapshot: Flow<FleetSnapshot> = fleet
+        val fleet = MutableStateFlow<FleetSnapshot?>(null)
+        override val snapshot: Flow<FleetSnapshot> = flow {
+            fleet.collect { folded -> if (folded != null) emit(folded) }
+        }
         override val connection: StateFlow<Connection> =
             MutableStateFlow(Connection(ConnectionState.CONNECTED))
 
