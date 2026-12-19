@@ -22,6 +22,18 @@ fun FleetSnapshot.agentsMatching(filter: AgentFilter): List<Agent> {
     }
 }
 
+/** The agents the query matches, in the snapshot's order: an empty query keeps the whole fleet.
+ * The drawer searches across all projects (docs/SPEC.md, screen 4). */
+fun FleetSnapshot.search(query: String): List<Agent> {
+    val needle = query.trim().lowercase()
+    if (needle.isEmpty()) return agents
+    return agents.filter { agent ->
+        agent.title.lowercase().contains(needle) ||
+            agent.agentType.lowercase().contains(needle) ||
+            agent.lastMessage?.lowercase()?.contains(needle) == true
+    }
+}
+
 /** The counters of the whole fleet, or of one project when [projectId] names one. */
 fun FleetSnapshot.counters(projectId: String? = null): FleetCounters {
     val agents = agentsMatching(AgentFilter(projectId = projectId))

@@ -14,6 +14,7 @@ import io.lakio.dorsal.domain.FleetSnapshot
 import io.lakio.dorsal.domain.Project
 import io.lakio.dorsal.domain.Worktree
 import io.lakio.dorsal.domain.counters
+import io.lakio.dorsal.ui.drawer.DrawerState
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -79,6 +80,8 @@ class DashboardScreenTest {
         composeRule.setContent {
             DashboardScreen(
                 state = state,
+                drawer = DrawerState(query = "", groups = emptyList()),
+                onQueryChange = {},
                 onToggleStateGroup = { toggled += it },
                 onSetProject = { chosen += it },
                 onOpenProject = {},

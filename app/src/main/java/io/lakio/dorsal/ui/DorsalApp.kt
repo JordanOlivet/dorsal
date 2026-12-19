@@ -14,6 +14,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import io.lakio.dorsal.AppContainer
 import io.lakio.dorsal.ui.dashboard.DashboardScreen
+import io.lakio.dorsal.ui.drawer.DrawerViewModel
 import io.lakio.dorsal.ui.dashboard.DashboardViewModel
 import io.lakio.dorsal.ui.navigation.DorsalDestinations
 import io.lakio.dorsal.ui.theme.DorsalTheme
@@ -46,9 +47,13 @@ fun DorsalApp(container: AppContainer) {
             }
             composable(DorsalDestinations.DASHBOARD) {
                 val dashboard: DashboardViewModel = viewModel(factory = DashboardViewModel.factory(container.fleet))
+                val drawer: DrawerViewModel = viewModel(factory = DrawerViewModel.factory(container.fleet))
                 val state by dashboard.state.collectAsState()
+                val drawerState by drawer.state.collectAsState()
                 DashboardScreen(
                     state = state,
+                    drawer = drawerState,
+                    onQueryChange = drawer::setQuery,
                     onToggleStateGroup = dashboard::toggleStateGroup,
                     onSetProject = dashboard::setProject,
                     onOpenProject = { projectId -> navController.navigate(DorsalDestinations.project(projectId)) },
