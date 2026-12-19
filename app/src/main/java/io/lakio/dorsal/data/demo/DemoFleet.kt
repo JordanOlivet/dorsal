@@ -30,7 +30,8 @@ import io.lakio.dorsal.domain.Worktree
 // readable id keeps the script and its tests legible. The timestamps are relative to the instant the
 // fleet is built, so the dashboard's "time since" is believable whenever the app starts.
 
-private const val MINUTE_MS = 60_000L
+// Shared with the demo client, which places the agents' last change from the script's minutes ago.
+internal const val MINUTE_MS = 60_000L
 
 /** The demo fleet: its projects, its worktrees and the script of each agent. */
 internal data class DemoFleet(
