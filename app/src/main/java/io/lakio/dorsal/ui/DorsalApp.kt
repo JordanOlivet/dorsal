@@ -1,13 +1,8 @@
 package io.lakio.dorsal.ui
 
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -29,6 +24,8 @@ import io.lakio.dorsal.ui.launch.LaunchScreen
 import io.lakio.dorsal.ui.launch.LaunchViewModel
 import io.lakio.dorsal.ui.project.ProjectScreen
 import io.lakio.dorsal.ui.project.ProjectViewModel
+import io.lakio.dorsal.ui.settings.SettingsScreen
+import io.lakio.dorsal.ui.settings.SettingsViewModel
 import io.lakio.dorsal.ui.theme.DorsalTheme
 import io.lakio.dorsal.ui.welcome.WelcomeScreen
 
@@ -39,9 +36,9 @@ import io.lakio.dorsal.ui.welcome.WelcomeScreen
  */
 @Composable
 fun DorsalApp(container: AppContainer) {
-    DorsalTheme {
+    val settings by container.settings.settings.collectAsState()
+    DorsalTheme(themeMode = settings.themeMode) {
         val navController = rememberNavController()
-        val settings by container.settings.settings.collectAsState()
         val start = if (settings.demoAccepted) {
             DorsalDestinations.DASHBOARD
         } else {
@@ -162,15 +159,16 @@ fun DorsalApp(container: AppContainer) {
                     onBack = { navController.popBackStack() },
                 )
             }
-            composable(DorsalDestinations.SETTINGS) { PlaceholderScreen("Settings") }
+            composable(DorsalDestinations.SETTINGS) {
+                val settingsViewModel: SettingsViewModel = viewModel(factory = SettingsViewModel.factory(container.settings))
+                val state by settingsViewModel.state.collectAsState()
+                SettingsScreen(
+                    state = state,
+                    onSetThemeMode = settingsViewModel::setThemeMode,
+                    onOpenAddProject = { navController.navigate(DorsalDestinations.ADD_PROJECT) },
+                    onBack = { navController.popBackStack() },
+                )
+            }
         }
-    }
-}
-
-/** A destination whose screen has not landed yet: the graph and its back stack stay whole. */
-@Composable
-private fun PlaceholderScreen(title: String) {
-    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Text(text = title)
     }
 }
