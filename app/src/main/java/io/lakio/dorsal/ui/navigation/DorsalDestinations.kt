@@ -20,4 +20,6 @@ object DorsalDestinations {
     fun conversation(sessionId: String): String = "conversation/$sessionId"
 
     fun changes(worktreeId: String): String = "changes/$worktreeId"
+
+    fun newAgent(projectId: String): String = "newAgent?projectId=$projectId"
 }

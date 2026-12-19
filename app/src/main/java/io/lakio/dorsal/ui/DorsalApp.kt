@@ -21,6 +21,8 @@ import io.lakio.dorsal.ui.dashboard.DashboardScreen
 import io.lakio.dorsal.ui.drawer.DrawerViewModel
 import io.lakio.dorsal.ui.dashboard.DashboardViewModel
 import io.lakio.dorsal.ui.navigation.DorsalDestinations
+import io.lakio.dorsal.ui.project.ProjectScreen
+import io.lakio.dorsal.ui.project.ProjectViewModel
 import io.lakio.dorsal.ui.theme.DorsalTheme
 import io.lakio.dorsal.ui.welcome.WelcomeScreen
 
@@ -66,7 +68,25 @@ fun DorsalApp(container: AppContainer) {
                     onOpenAgent = { sessionId -> navController.navigate(DorsalDestinations.conversation(sessionId)) },
                 )
             }
-            composable(DorsalDestinations.PROJECT) { PlaceholderScreen("Project") }
+            composable(DorsalDestinations.PROJECT) { entry ->
+                val projectId = entry.arguments?.getString("projectId").orEmpty()
+                val project: ProjectViewModel =
+                    viewModel(factory = ProjectViewModel.factory(container.fleet, container.settings, projectId))
+                val state by project.state.collectAsState()
+                ProjectScreen(
+                    state = state,
+                    onTogglePinned = project::togglePinned,
+                    onToggleNotifications = project::toggleNotifications,
+                    onSetDefaults = project::setDefaults,
+                    onSetBaseBranch = project::setBaseBranch,
+                    onInterruptAll = project::interruptAllRunning,
+                    onLaunch = { navController.navigate(DorsalDestinations.newAgent(projectId)) },
+                    onOpenApprovals = { navController.navigate(DorsalDestinations.APPROVALS) },
+                    onOpenAgent = { sessionId -> navController.navigate(DorsalDestinations.conversation(sessionId)) },
+                    onOpenChanges = { worktreeId -> navController.navigate(DorsalDestinations.changes(worktreeId)) },
+                    onBack = { navController.popBackStack() },
+                )
+            }
             composable(DorsalDestinations.CONVERSATION) { entry ->
                 val sessionId = entry.arguments?.getString("sessionId").orEmpty()
                 val conversation: ConversationViewModel =

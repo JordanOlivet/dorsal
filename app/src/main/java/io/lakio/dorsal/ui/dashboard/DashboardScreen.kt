@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import io.lakio.dorsal.domain.Agent
 import io.lakio.dorsal.domain.AgentState
 import io.lakio.dorsal.domain.FleetCounters
+import io.lakio.dorsal.ui.components.stateLabel
 import io.lakio.dorsal.ui.drawer.DrawerPanel
 import io.lakio.dorsal.ui.drawer.DrawerState
 import kotlinx.coroutines.launch
@@ -259,16 +260,6 @@ private fun StateBadge(state: AgentState) {
             .background(tint.copy(alpha = 0.12f), CircleShape)
             .padding(horizontal = 8.dp, vertical = 2.dp),
     )
-}
-
-private fun stateLabel(state: AgentState): String = when (state) {
-    AgentState.PENDING -> "Pending"
-    AgentState.RUNNING -> "Running"
-    AgentState.NEEDS_APPROVAL -> "Needs approval"
-    AgentState.NEEDS_REPLY -> "Needs reply"
-    AgentState.DONE -> "Done"
-    AgentState.ERROR -> "Error"
-    AgentState.STOPPED -> "Stopped"
 }
 
 private fun stateTint(state: AgentState): Color = when (state) {
