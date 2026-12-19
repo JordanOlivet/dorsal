@@ -14,6 +14,8 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import java.time.Instant
+import java.time.ZoneId
 
 /** The drawer's screen state (docs/SPEC.md, screen 4): the query and the conversations it keeps,
  * grouped by project, then by day, the newest day first. */
@@ -22,7 +24,7 @@ data class DrawerState(val query: String, val groups: List<ProjectGroup>)
 /** One project's conversations in the drawer. */
 data class ProjectGroup(val project: Project, val days: List<DayGroup>)
 
-/** One day's conversations: the epoch day the agents' updates fall on. */
+/** One day's conversations: the epoch day, in the device zone, the agents' updates fall on. */
 data class DayGroup(val epochDay: Long, val agents: List<Agent>)
 
 /** The drawer's view model: the snapshot searched and grouped, nothing stored twice. */
@@ -64,7 +66,7 @@ internal fun groupsOf(snapshot: FleetSnapshot, agents: List<Agent>): List<Projec
             ProjectGroup(
                 project = project,
                 days = projectAgents
-                    .groupBy { it.updatedAt / DAY_MS }
+                    .groupBy { it.updatedAt.epochDay() }
                     .toList()
                     .sortedByDescending { (day, _) -> day }
                     .map { (day, dayAgents) -> DayGroup(day, dayAgents) },
@@ -73,4 +75,7 @@ internal fun groupsOf(snapshot: FleetSnapshot, agents: List<Agent>): List<Projec
         .filter { it.days.isNotEmpty() }
 }
 
-private const val DAY_MS = 86_400_000L
+// The day an instant falls on in the device zone, not in UTC: the panel labels the days against
+// LocalDate.now(), and a group on the UTC day would mislabel "Today" east or west of Greenwich.
+private fun Long.epochDay(): Long =
+    Instant.ofEpochMilli(this).atZone(ZoneId.systemDefault()).toLocalDate().toEpochDay()
