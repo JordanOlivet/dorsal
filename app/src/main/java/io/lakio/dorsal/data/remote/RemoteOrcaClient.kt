@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
@@ -364,10 +365,14 @@ class RemoteOrcaClient(
     }
 
     override suspend fun setProjectHidden(projectId: String, hidden: Boolean) {
-        val visibility = if (hidden) "hide" else "show"
+        // hiddenAt is Orca's project-hidden flag (repo-types.ts: when the user hid the project from
+        // the sidebar); hiding stamps it with now, showing clears it to null. externalWorktreeVisibility
+        // is a different thing — whether worktrees Orca did not create show — and using it here and in
+        // parseProjects dropped active projects from the dashboard (R-1.6 device run).
+        val hiddenAt = if (hidden) JsonPrimitive(System.currentTimeMillis()) else JsonNull
         host.call(
             "repo.update",
-            repoUpdate(projectId, JsonObject(mapOf("externalWorktreeVisibility" to JsonPrimitive(visibility))))
+            repoUpdate(projectId, JsonObject(mapOf("hiddenAt" to hiddenAt)))
         )
     }
 

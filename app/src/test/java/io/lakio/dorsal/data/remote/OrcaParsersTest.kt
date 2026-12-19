@@ -4,6 +4,7 @@ import io.lakio.dorsal.domain.AgentState
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -30,6 +31,20 @@ class OrcaParsersTest {
         assertEquals("main", project.mainBranch)
         assertEquals("#1A2B3C", project.color)
         assertEquals("https://example.test/icon.png", project.icon?.src)
+    }
+
+    @Test
+    fun `hidden external worktrees do not hide the project, hiddenAt does`() {
+        // R-1.6 device run: a project whose external worktrees are hidden stays visible — only
+        // Orca's hiddenAt (the project was hidden from the sidebar) hides it. Reading
+        // externalWorktreeVisibility as the project's hidden state was dropping active projects.
+        val repos = array(
+            """[{"id":"r3","displayName":"forgejo","kind":"git","badgeColor":"#1A2B3C","externalWorktreeVisibility":"hide"},
+                {"id":"r4","displayName":"archived","kind":"git","badgeColor":"#1A2B3C","hiddenAt":1700000000000}]"""
+        )
+        val projects = parseProjects(repos, emptyMap()) { }.associateBy { it.id }
+        assertFalse(projects.getValue("r3").hidden, "hidden external worktrees are not a hidden project")
+        assertTrue(projects.getValue("r4").hidden, "hiddenAt hides the project")
     }
 
     @Test

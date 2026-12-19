@@ -39,7 +39,10 @@ fun parseProjects(repos: JsonArray, mainBranches: Map<String, String>, log: (Str
             color = color,
             icon = parseIcon(repo["repoIcon"]),
             pinned = false,
-            hidden = repo.string("externalWorktreeVisibility") == "hide",
+            // hiddenAt is Orca's project-hidden flag (repo-types.ts); externalWorktreeVisibility is
+            // about the worktrees Orca did not create, not the project — reading it as hidden dropped
+            // active projects from the dashboard (R-1.6 device run).
+            hidden = repo.long("hiddenAt") != null,
         )
     }
 
