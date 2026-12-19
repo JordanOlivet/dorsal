@@ -73,6 +73,19 @@ class ConversationScreenTest {
         assertEquals(listOf("Yes"), sent)
     }
 
+    @Test
+    fun `a failed read shows its error instead of an empty conversation`() {
+        setScreen(
+            ConversationState(
+                items = emptyList(),
+                agent = agent(AgentKind.TERMINAL, AgentState.DONE),
+                loadError = "the terminal conversation arrives with R-2",
+            )
+        )
+
+        composeRule.onNodeWithTag("conversationError").assertIsDisplayed()
+    }
+
     private fun setScreen(
         state: ConversationState,
         onRespondApproval: (String, ApprovalIntent) -> Unit = { _, _ -> },

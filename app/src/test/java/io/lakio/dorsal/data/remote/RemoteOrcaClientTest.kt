@@ -215,6 +215,40 @@ class RemoteOrcaClientTest {
     }
 
     @Test
+    fun `the conversation folds the subscribe stream into its events`() {
+        val frame = json.parseToJsonElement(
+            """{"type":"snapshot","sessionId":"s1","fence":1,"page":{"sessionId":"s1","epoch":"e1","direction":"tail","items":[{"itemId":"i1","revision":1,"sequence":1,"observedAt":1000,"body":{"kind":"message","role":"user","blocks":[{"type":"text","text":"Fix the tests"}]}}],"window":{"oldest":null,"newest":null,"nextCursor":{}},"hasOlder":false,"hasNewer":false}}"""
+        ).jsonObject
+        val streams = mapOf("agentSession.subscribe" to listOf(frame))
+        val server = FakeOrcaServer(generateX25519KeyPair(), loadRecordings(), streams)
+        val url = server.start(connections = 1)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val vault = FakeCredentialVault()
+        vault.putToken(INSTANCE_ID, "integration-test-token")
+        val client = RemoteOrcaClient(
+            Instance(INSTANCE_ID, "Desk", url, server.desktopPublicKeyB64, null, null),
+            vault,
+            scope
+        )
+        try {
+            val collected = scope.launch { client.snapshot.collect {} }
+            runBlocking {
+                withTimeout(TIMEOUT_MS) { client.connection.first { it.state == ConnectionState.CONNECTED } }
+                val event = withTimeout(TIMEOUT_MS) { client.conversation("s1").first() }
+                val snapshot = event as io.lakio.dorsal.domain.ConversationEvent.Snapshot
+                assertEquals(1, snapshot.items.size)
+                val message = snapshot.items[0] as io.lakio.dorsal.domain.Message
+                assertEquals("Fix the tests", message.text)
+                assertEquals(io.lakio.dorsal.domain.Role.USER, message.role)
+            }
+            collected.cancel()
+        } finally {
+            scope.cancel()
+            server.stop()
+        }
+    }
+
+    @Test
     fun `the backoff doubles from 500ms and caps at 60s`() {
         assertEquals(500L, backoffMillis(0))
         assertEquals(1000L, backoffMillis(1))

@@ -117,6 +117,7 @@ private fun FleetRepository.conversationItems(agentSessionId: String): Flow<Pair
             when (event) {
                 is ConversationEvent.Snapshot -> event.items
                 is ConversationEvent.Item -> items.with(event.item)
+                is ConversationEvent.Removed -> items.filterNot { it.id == event.itemId }
             }
         }
         .map { agentSessionId to it }
