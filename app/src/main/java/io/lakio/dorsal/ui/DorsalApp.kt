@@ -21,6 +21,8 @@ import io.lakio.dorsal.ui.dashboard.DashboardScreen
 import io.lakio.dorsal.ui.drawer.DrawerViewModel
 import io.lakio.dorsal.ui.dashboard.DashboardViewModel
 import io.lakio.dorsal.ui.navigation.DorsalDestinations
+import io.lakio.dorsal.ui.launch.LaunchScreen
+import io.lakio.dorsal.ui.launch.LaunchViewModel
 import io.lakio.dorsal.ui.project.ProjectScreen
 import io.lakio.dorsal.ui.project.ProjectViewModel
 import io.lakio.dorsal.ui.theme.DorsalTheme
@@ -115,7 +117,22 @@ fun DorsalApp(container: AppContainer) {
                     onBack = { navController.popBackStack() },
                 )
             }
-            composable(DorsalDestinations.NEW_AGENT) { PlaceholderScreen("New agent") }
+            composable(DorsalDestinations.NEW_AGENT) { entry ->
+                val projectId = entry.arguments?.getString("projectId")
+                val launch: LaunchViewModel = viewModel(factory = LaunchViewModel.factory(container.fleet, container.settings, projectId))
+                val state by launch.state.collectAsState()
+                LaunchScreen(
+                    state = state,
+                    onToggleProject = launch::toggleProject,
+                    onSetAgentType = launch::setAgentType,
+                    onSetModel = launch::setModel,
+                    onSetKind = launch::setKind,
+                    onSetPrompt = launch::setPrompt,
+                    onSetCount = launch::setCount,
+                    onLaunch = { launch.launch(onLaunched = { navController.popBackStack() }) },
+                    onBack = { navController.popBackStack() },
+                )
+            }
             composable(DorsalDestinations.CHANGES) { PlaceholderScreen("Changes") }
             composable(DorsalDestinations.ADD_PROJECT) { PlaceholderScreen("Add project") }
             composable(DorsalDestinations.SETTINGS) { PlaceholderScreen("Settings") }

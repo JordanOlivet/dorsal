@@ -1,0 +1,79 @@
+package io.lakio.dorsal.ui.launch
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import io.lakio.dorsal.domain.AgentKind
+import io.lakio.dorsal.domain.InstalledAgent
+import io.lakio.dorsal.domain.Project
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+/** The new agent screen: the choices it renders and the launch it sends back. */
+@RunWith(RobolectricTestRunner::class)
+class LaunchScreenTest {
+
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    private var launches = 0
+
+    @Test
+    fun `the screen types the prompt and sends the launch`() {
+        setScreen(state())
+
+        composeRule.onNodeWithText("one").assertIsDisplayed()
+        composeRule.onNodeWithTag("launchPrompt").performTextInput("Fix the parser")
+        composeRule.onNodeWithText("claude").performClick()
+        composeRule.onNodeWithText("opus").assertIsDisplayed()
+        composeRule.onNodeWithText("Launch").assertIsEnabled()
+        composeRule.onNodeWithText("Launch").performScrollTo().performClick()
+
+        assertEquals(1, launches)
+    }
+
+    /** The screen over a state the test holds, so its callbacks move that state like a view model. */
+    private fun setScreen(initial: LaunchState) {
+        composeRule.setContent {
+            var state by remember { mutableStateOf(initial) }
+            LaunchScreen(
+                state = state,
+                onToggleProject = {},
+                onSetAgentType = { state = state.copy(agentType = it) },
+                onSetModel = {},
+                onSetKind = {},
+                onSetPrompt = { state = state.copy(prompt = it) },
+                onSetCount = {},
+                onLaunch = { launches += 1 },
+                onBack = {},
+            )
+        }
+    }
+
+    private fun state() = LaunchState(
+        projects = listOf(
+            Project("p1", "one", null, "main", "#2E7D32", null, false, false),
+            Project("p2", "two", null, "main", "#1565C0", null, false, false),
+        ),
+        selectedProjectIds = setOf("p1"),
+        installed = listOf(InstalledAgent("claude", listOf("opus", "sonnet"))),
+        agentType = null,
+        model = null,
+        kind = AgentKind.CHAT,
+        prompt = "",
+        count = 1,
+        baseBranch = "main",
+    )
+}
