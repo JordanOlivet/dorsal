@@ -10,7 +10,6 @@ import io.lakio.dorsal.domain.ConversationItem
 import io.lakio.dorsal.domain.DiffItem
 import io.lakio.dorsal.domain.FileChange
 import io.lakio.dorsal.domain.FleetSnapshot
-import io.lakio.dorsal.domain.InstalledAgent
 import io.lakio.dorsal.domain.Message
 import io.lakio.dorsal.domain.OrcaAgentState
 import io.lakio.dorsal.domain.OrcaClient
@@ -26,7 +25,6 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 // The demo implementation of OrcaClient (docs/ARCHITECTURE.md): the scripted fleet of DemoFleet, its
@@ -54,9 +52,8 @@ class DemoOrcaClient(
 ) : OrcaClient {
 
     private val script = demoFleet(clock())
-    private val projects: MutableList<Project> = script.projects.toMutableList()
+    private val projects: List<Project> = script.projects
     private val worktrees = script.worktrees.toMutableList()
-    private var clones = 0
 
     // A LinkedHashMap: the dashboard lists the agents in the script's order, the launched ones after.
     private val agents = LinkedHashMap<String, DemoAgent>().also { built ->
@@ -64,12 +61,6 @@ class DemoOrcaClient(
     }
     private val fleet = MutableStateFlow(snapshotOf())
     private var launches = 0
-
-    // The changes a worktree shows, re-emitted when the user discards or commits them: the demo
-    // holds no git, so the diff sets are the ones the conversations carry, minus what is gone.
-    private val changeVersions = MutableStateFlow(0)
-    private val discarded = mutableSetOf<String>()
-    private val committed = mutableSetOf<String>()
 
     override val snapshot: Flow<FleetSnapshot> = fleet
 
@@ -82,10 +73,7 @@ class DemoOrcaClient(
         agent.events.collect { emit(it) }
     }
 
-    override fun changes(worktreeId: String): Flow<List<FileChange>> {
-        requireWorktree(worktreeId)
-        return changeVersions.map { changesOf(worktreeId) }
-    }
+    override fun changes(worktreeId: String): Flow<List<FileChange>> = flowOf(changesOf(worktreeId))
 
     override suspend fun send(agentSessionId: String, text: String) {
         val agent = agent(agentSessionId)
@@ -184,73 +172,6 @@ class DemoOrcaClient(
         writeNow(agent, Writing(agent.nextItemId(), REPLY))
     }
 
-    override val installedAgents: Flow<List<InstalledAgent>> = flowOf(
-        listOf(
-            InstalledAgent("claude", listOf("opus", "sonnet", "haiku")),
-            InstalledAgent("opencode", listOf("gpt-5", "claude-sonnet")),
-            InstalledAgent("codex", listOf("gpt-5-codex")),
-        ),
-    )
-
-    override suspend fun discardChanges(worktreeId: String) {
-        requireWorktree(worktreeId)
-        discarded += worktreeId
-        changeVersions.value += 1
-    }
-
-    override suspend fun commitAndPush(worktreeId: String, message: String) {
-        requireWorktree(worktreeId)
-        committed += worktreeId
-        changeVersions.value += 1
-    }
-
-    override suspend fun mergePullRequest(worktreeId: String) {
-        // The demo models no merged pull request: Orca's answer carries that state, R-1.5 parses it.
-        requireWorktree(worktreeId)
-    }
-
-    override suspend fun cloneProject(url: String): String = newProject(
-        id = "cloned-${clones + 1}",
-        name = url.substringAfterLast('/').removeSuffix(".git"),
-        ownerRepo = url.substringAfter("github.com/").removeSuffix(".git"),
-    )
-
-    override suspend fun addProjectFolder(path: String): String = newProject(
-        id = "folder-${clones + 1}",
-        name = path.substringAfterLast('/'),
-        ownerRepo = null,
-    )
-
-    override suspend fun renameProject(projectId: String, name: String) {
-        updateProject(projectId) { it.copy(name = name) }
-    }
-
-    override suspend fun setProjectHidden(projectId: String, hidden: Boolean) {
-        updateProject(projectId) { it.copy(hidden = hidden) }
-    }
-
-    override suspend fun setProjectBaseBranch(projectId: String, branch: String) {
-        updateProject(projectId) { it.copy(mainBranch = branch) }
-    }
-
-    private fun newProject(id: String, name: String, ownerRepo: String?): String {
-        clones += 1
-        projects += Project(id, name, ownerRepo, "main", "#455A64", null, false, false)
-        refresh()
-        return id
-    }
-
-    private fun updateProject(projectId: String, transform: (Project) -> Project) {
-        val index = projects.indexOfFirst { it.id == projectId }
-        require(index >= 0) { "the demo fleet has no project $projectId" }
-        projects[index] = transform(projects[index])
-        refresh()
-    }
-
-    private fun requireWorktree(worktreeId: String) {
-        require(worktrees.any { it.id == worktreeId }) { "the demo fleet has no worktree $worktreeId" }
-    }
-
     private fun agent(agentSessionId: String): DemoAgent =
         agents[agentSessionId] ?: throw IllegalArgumentException("the demo fleet has no agent $agentSessionId")
 
@@ -301,7 +222,6 @@ class DemoOrcaClient(
      */
     private fun changesOf(worktreeId: String): List<FileChange> {
         require(worktrees.any { it.id == worktreeId }) { "the demo fleet has no worktree $worktreeId" }
-        if (worktreeId in discarded || worktreeId in committed) return emptyList()
         return agents.values
             .filter { it.script.worktreeId == worktreeId }
             .flatMap { agent -> agent.items.filterIsInstance<DiffItem>().map { it.change } }
@@ -312,7 +232,7 @@ class DemoOrcaClient(
     }
 
     private fun snapshotOf(): FleetSnapshot = FleetSnapshot(
-        projects = projects.toList(),
+        projects = projects,
         worktrees = worktrees.toList(),
         agents = agents.values.map { it.toAgent() },
     )

@@ -1,174 +1,25 @@
 package io.lakio.dorsal.ui
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.navigation.compose.NavHost
-import androidx.navigation.compose.composable
-import androidx.navigation.compose.rememberNavController
-import io.lakio.dorsal.AppContainer
-import io.lakio.dorsal.ui.addproject.AddProjectScreen
-import io.lakio.dorsal.ui.addproject.AddProjectViewModel
-import io.lakio.dorsal.ui.approvals.ApprovalsScreen
-import io.lakio.dorsal.ui.approvals.ApprovalsViewModel
-import io.lakio.dorsal.ui.changes.ChangesScreen
-import io.lakio.dorsal.ui.changes.ChangesViewModel
-import io.lakio.dorsal.ui.conversation.ConversationScreen
-import io.lakio.dorsal.ui.conversation.ConversationViewModel
-import io.lakio.dorsal.ui.dashboard.DashboardScreen
-import io.lakio.dorsal.ui.drawer.DrawerViewModel
-import io.lakio.dorsal.ui.dashboard.DashboardViewModel
-import io.lakio.dorsal.ui.navigation.DorsalDestinations
-import io.lakio.dorsal.ui.launch.LaunchScreen
-import io.lakio.dorsal.ui.launch.LaunchViewModel
-import io.lakio.dorsal.ui.project.ProjectScreen
-import io.lakio.dorsal.ui.project.ProjectViewModel
-import io.lakio.dorsal.ui.settings.SettingsScreen
-import io.lakio.dorsal.ui.settings.SettingsViewModel
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import io.lakio.dorsal.R
 import io.lakio.dorsal.ui.theme.DorsalTheme
-import io.lakio.dorsal.ui.welcome.WelcomeScreen
 
-/**
- * The app's root composable: the navigation graph of docs/SPEC.md "Screens", started on the welcome
- * until the demo is accepted. The destinations without their screen yet hold a placeholder, so the
- * graph compiles and the app navigates while the screens land one commit at a time (R-1.4).
- */
+/** The app's root composable: the screens and their navigation land here (R-1.4). */
 @Composable
-fun DorsalApp(container: AppContainer) {
-    val settings by container.settings.settings.collectAsState()
-    DorsalTheme(themeMode = settings.themeMode) {
-        val navController = rememberNavController()
-        val start = if (settings.demoAccepted) {
-            DorsalDestinations.DASHBOARD
-        } else {
-            DorsalDestinations.WELCOME
-        }
-        NavHost(navController = navController, startDestination = start) {
-            composable(DorsalDestinations.WELCOME) {
-                WelcomeScreen(
-                    onTryDemo = {
-                        container.settings.update { it.copy(demoAccepted = true) }
-                        navController.navigate(DorsalDestinations.DASHBOARD) {
-                            popUpTo(DorsalDestinations.WELCOME) { inclusive = true }
-                        }
-                    },
-                )
-            }
-            composable(DorsalDestinations.DASHBOARD) {
-                val dashboard: DashboardViewModel = viewModel(factory = DashboardViewModel.factory(container.fleet))
-                val drawer: DrawerViewModel = viewModel(factory = DrawerViewModel.factory(container.fleet))
-                val state by dashboard.state.collectAsState()
-                val drawerState by drawer.state.collectAsState()
-                DashboardScreen(
-                    state = state,
-                    drawer = drawerState,
-                    onQueryChange = drawer::setQuery,
-                    onToggleStateGroup = dashboard::toggleStateGroup,
-                    onSetProject = dashboard::setProject,
-                    onOpenApprovals = { navController.navigate(DorsalDestinations.APPROVALS) },
-                    onOpenProject = { projectId -> navController.navigate(DorsalDestinations.project(projectId)) },
-                    onOpenAgent = { sessionId -> navController.navigate(DorsalDestinations.conversation(sessionId)) },
-                    onOpenSettings = { navController.navigate(DorsalDestinations.SETTINGS) },
-                )
-            }
-            composable(DorsalDestinations.PROJECT) { entry ->
-                val projectId = entry.arguments?.getString("projectId").orEmpty()
-                val project: ProjectViewModel =
-                    viewModel(factory = ProjectViewModel.factory(container.fleet, container.settings, projectId))
-                val state by project.state.collectAsState()
-                ProjectScreen(
-                    state = state,
-                    onTogglePinned = project::togglePinned,
-                    onToggleNotifications = project::toggleNotifications,
-                    onSetDefaults = project::setDefaults,
-                    onSetBaseBranch = project::setBaseBranch,
-                    onInterruptAll = project::interruptAllRunning,
-                    onLaunch = { navController.navigate(DorsalDestinations.newAgent(projectId)) },
-                    onOpenApprovals = { navController.navigate(DorsalDestinations.APPROVALS) },
-                    onOpenAgent = { sessionId -> navController.navigate(DorsalDestinations.conversation(sessionId)) },
-                    onOpenChanges = { worktreeId -> navController.navigate(DorsalDestinations.changes(worktreeId)) },
-                    onBack = { navController.popBackStack() },
-                )
-            }
-            composable(DorsalDestinations.CONVERSATION) { entry ->
-                val sessionId = entry.arguments?.getString("sessionId").orEmpty()
-                val conversation: ConversationViewModel =
-                    viewModel(factory = ConversationViewModel.factory(container.fleet, sessionId))
-                val state by conversation.state.collectAsState()
-                ConversationScreen(
-                    state = state,
-                    onSend = conversation::send,
-                    onInterrupt = conversation::interrupt,
-                    onRestart = conversation::restart,
-                    onRespondApproval = { itemId, intent -> conversation.respondToApproval(itemId, intent) },
-                    onRespondQuestion = { itemId, answer -> conversation.respondToQuestion(itemId, answer) },
-                    onOpenChanges = { worktreeId -> navController.navigate(DorsalDestinations.changes(worktreeId)) },
-                    onBack = { navController.popBackStack() },
-                )
-            }
-            composable(DorsalDestinations.APPROVALS) {
-                val approvals: ApprovalsViewModel = viewModel(factory = ApprovalsViewModel.factory(container.fleet))
-                val state by approvals.state.collectAsState()
-                ApprovalsScreen(
-                    state = state,
-                    onRespondApproval = approvals::respondToApproval,
-                    onRespondQuestion = approvals::respondToQuestion,
-                    onSend = approvals::send,
-                    onOpenAgent = { sessionId -> navController.navigate(DorsalDestinations.conversation(sessionId)) },
-                    onBack = { navController.popBackStack() },
-                )
-            }
-            composable(DorsalDestinations.NEW_AGENT) { entry ->
-                val projectId = entry.arguments?.getString("projectId")
-                val launch: LaunchViewModel = viewModel(factory = LaunchViewModel.factory(container.fleet, container.settings, projectId))
-                val state by launch.state.collectAsState()
-                LaunchScreen(
-                    state = state,
-                    onToggleProject = launch::toggleProject,
-                    onSetAgentType = launch::setAgentType,
-                    onSetModel = launch::setModel,
-                    onSetKind = launch::setKind,
-                    onSetPrompt = launch::setPrompt,
-                    onSetCount = launch::setCount,
-                    onLaunch = { launch.launch(onLaunched = { navController.popBackStack() }) },
-                    onBack = { navController.popBackStack() },
-                )
-            }
-            composable(DorsalDestinations.CHANGES) { entry ->
-                val worktreeId = entry.arguments?.getString("worktreeId").orEmpty()
-                val changes: ChangesViewModel = viewModel(factory = ChangesViewModel.factory(container.fleet, worktreeId))
-                val state by changes.state.collectAsState()
-                ChangesScreen(
-                    state = state,
-                    onSelect = changes::select,
-                    onDiscard = changes::discard,
-                    onCommitAndPush = changes::commitAndPush,
-                    onMerge = changes::mergePullRequest,
-                    onBack = { navController.popBackStack() },
-                )
-            }
-            composable(DorsalDestinations.ADD_PROJECT) {
-                val addProject: AddProjectViewModel = viewModel(factory = AddProjectViewModel.factory(container.fleet))
-                val state by addProject.state.collectAsState()
-                AddProjectScreen(
-                    state = state,
-                    onClone = addProject::clone,
-                    onAddFolder = addProject::addFolder,
-                    onRename = addProject::rename,
-                    onSetHidden = addProject::setHidden,
-                    onBack = { navController.popBackStack() },
-                )
-            }
-            composable(DorsalDestinations.SETTINGS) {
-                val settingsViewModel: SettingsViewModel = viewModel(factory = SettingsViewModel.factory(container.settings))
-                val state by settingsViewModel.state.collectAsState()
-                SettingsScreen(
-                    state = state,
-                    onSetThemeMode = settingsViewModel::setThemeMode,
-                    onOpenAddProject = { navController.navigate(DorsalDestinations.ADD_PROJECT) },
-                    onBack = { navController.popBackStack() },
-                )
+fun DorsalApp() {
+    DorsalTheme {
+        Scaffold { padding ->
+            Box(modifier = Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
+                Text(text = stringResource(R.string.app_name), style = MaterialTheme.typography.headlineMedium)
             }
         }
     }
