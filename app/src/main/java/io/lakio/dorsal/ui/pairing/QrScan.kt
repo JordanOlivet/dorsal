@@ -2,13 +2,17 @@ package io.lakio.dorsal.ui.pairing
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.graphics.ImageFormat
 import android.util.Log
+import android.util.Size
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.layout.Box
@@ -38,14 +42,18 @@ import com.google.zxing.qrcode.QRCodeReader
 // The camera is asked at runtime when the sheet opens; a refused permission reads as "paste the
 // link below". The scan itself needs a real camera — no emulator in CI — so it stays a manual
 // verification on the device (the journal and PROTOCOL.md say so).
+//
+// The first device run (R-1.6) showed the preview and nothing else: the hardening below answers
+// the four ways that symptom has — the decode ran off the main thread, an analysis exception left
+// the image unclosed and stopped the pipeline for good, the default 640x480 was too coarse for a
+// QR on a monitor, and no log said which of the four it was.
 
-/** Calls [onCode] with the text of the first QR code the camera sees, once. */
+/** Calls [onCode] with the text of a QR code the camera sees, once per distinct text. */
 @Composable
 fun QrScan(onCode: (String) -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var granted by remember { mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) }
-    var fired by remember { mutableStateOf(false) }
     var cameraProvider by remember { mutableStateOf<ProcessCameraProvider?>(null) }
     // The analysis decodes on its own thread, never the main one: a QR frame on the main executor
     // janks the sheet. The executor and the camera both end when the sheet leaves the composition.
@@ -75,6 +83,14 @@ fun QrScan(onCode: (String) -> Unit, modifier: Modifier = Modifier) {
             AndroidView(
                 modifier = Modifier.fillMaxSize(),
                 factory = { ctx ->
+                    // The dedup and the diagnostics live in the factory closure, touched by the
+                    // analysis thread alone. Compose state written off the main thread does not
+                    // recompose reliably, so the decoded text goes to [onCode] on the main one.
+                    val mainExecutor = ContextCompat.getMainExecutor(ctx)
+                    var lastDecoded: String? = null
+                    var frames = 0
+                    var firstFrameLogged = false
+                    var frameErrorLogged = false
                     PreviewView(ctx).apply {
                         scaleType = PreviewView.ScaleType.FILL_CENTER
                         val providerFuture = ProcessCameraProvider.getInstance(ctx)
@@ -88,16 +104,50 @@ fun QrScan(onCode: (String) -> Unit, modifier: Modifier = Modifier) {
                                     }
                                     val analysis = ImageAnalysis.Builder()
                                         .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                                        // The default 640x480 is too coarse for a QR on a monitor
+                                        // at arm's length: 1080p gives the decoder enough modules
+                                        // per QR to read it at distance, and bounds the per-frame
+                                        // copy where the highest available would not.
+                                        .setResolutionSelector(
+                                            ResolutionSelector.Builder()
+                                                .setResolutionStrategy(
+                                                    ResolutionStrategy(
+                                                        Size(1920, 1080),
+                                                        ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER,
+                                                    ),
+                                                )
+                                                .build(),
+                                        )
                                         .build()
                                         .also {
                                             it.setAnalyzer(analysisExecutor) { proxy ->
-                                                analyze(proxy) { text ->
-                                                    if (!fired) {
-                                                        fired = true
-                                                        onCode(text)
-                                                    }
+                                                frames += 1
+                                                if (!firstFrameLogged) {
+                                                    firstFrameLogged = true
+                                                    Log.i(TAG, "the first analysis frame: format ${proxy.format}, ${proxy.width}x${proxy.height}, rotation ${proxy.imageInfo.rotationDegrees}")
+                                                } else if (lastDecoded == null && frames % 90 == 0) {
+                                                    Log.i(TAG, "analyzed $frames frames; no QR decoded yet")
                                                 }
-                                                proxy.close()
+                                                try {
+                                                    analyze(proxy) { text ->
+                                                        if (text != lastDecoded) {
+                                                            Log.i(TAG, "the scan decoded a QR")
+                                                            lastDecoded = text
+                                                            mainExecutor.execute { onCode(text) }
+                                                        }
+                                                    }
+                                                } catch (error: Exception) {
+                                                    if (!frameErrorLogged) {
+                                                        frameErrorLogged = true
+                                                        Log.w(TAG, "a frame could not be analyzed", error)
+                                                    }
+                                                } finally {
+                                                    // The image must close even when the analysis
+                                                    // threw: an unclosed image fills the reader and
+                                                    // the analysis stops for good while the preview
+                                                    // lives on — the sheet would scan nothing, ever.
+                                                    proxy.close()
+                                                }
                                             }
                                         }
                                     provider.unbindAll()
@@ -109,7 +159,7 @@ fun QrScan(onCode: (String) -> Unit, modifier: Modifier = Modifier) {
                                     )
                                 }.onFailure { Log.w(TAG, "the camera could not start", it) }
                             },
-                            ContextCompat.getMainExecutor(ctx),
+                            mainExecutor,
                         )
                     }
                 },
@@ -123,8 +173,23 @@ fun QrScan(onCode: (String) -> Unit, modifier: Modifier = Modifier) {
     }
 }
 
-// ZXing reads packed luma rows; when the camera pads them (rowStride wider than the image), the
-// buffer is repacked so the decoder sees one full row after the other.
+// The luma ZXing reads: the Y plane when the camera packs the rows, repacked when it pads them
+// (rowStride wider than the image). Any other format answers null and the frame is skipped — the
+// camera's format is its own choice, and reading a non-YUV plane as luma never decodes.
+internal fun extractLuma(format: Int, width: Int, height: Int, rowStride: Int, raw: ByteArray): ByteArray? {
+    if (format != ImageFormat.YUV_420_888) return null
+    if (raw.size.toLong() < rowStride.toLong() * height) return null
+    return if (rowStride == width) {
+        raw
+    } else {
+        ByteArray(width * height).also { packed ->
+            for (row in 0 until height) {
+                System.arraycopy(raw, row * rowStride, packed, row * width, width)
+            }
+        }
+    }
+}
+
 private fun analyze(proxy: ImageProxy, onText: (String) -> Unit) {
     val image = proxy.image ?: return
     val plane = image.planes[0]
@@ -132,19 +197,8 @@ private fun analyze(proxy: ImageProxy, onText: (String) -> Unit) {
     buffer.rewind()
     val raw = ByteArray(buffer.remaining())
     buffer.get(raw)
-    val width = image.width
-    val height = image.height
-    val stride = plane.rowStride
-    val luma = if (stride == width) {
-        raw
-    } else {
-        ByteArray(width * height).also { packed ->
-            for (row in 0 until height) {
-                System.arraycopy(raw, row * stride, packed, row * width, width)
-            }
-        }
-    }
-    val source = PlanarYUVLuminanceSource(luma, width, height, 0, 0, width, height, false)
+    val luma = extractLuma(image.format, image.width, image.height, plane.rowStride, raw) ?: return
+    val source = PlanarYUVLuminanceSource(luma, image.width, image.height, 0, 0, image.width, image.height, false)
     val result = runCatching { QRCodeReader().decode(BinaryBitmap(HybridBinarizer(source))) }.getOrNull()
     result?.let { onText(it.text) }
 }
