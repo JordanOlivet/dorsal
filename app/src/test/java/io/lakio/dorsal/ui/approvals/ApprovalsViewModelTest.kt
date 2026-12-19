@@ -12,6 +12,7 @@ import io.lakio.dorsal.domain.ApprovalOption
 import io.lakio.dorsal.domain.ConversationEvent
 import io.lakio.dorsal.domain.FileChange
 import io.lakio.dorsal.domain.FleetSnapshot
+import io.lakio.dorsal.domain.InstalledAgent
 import io.lakio.dorsal.domain.Message
 import io.lakio.dorsal.domain.OrcaClient
 import io.lakio.dorsal.domain.Project
@@ -138,6 +139,22 @@ class ApprovalsViewModelTest {
         override suspend fun restart(agentSessionId: String) = Unit
 
         override suspend fun launch(spec: AgentLaunch): String = error("unused by this test")
+
+        override val installedAgents: Flow<List<InstalledAgent>> = flowOf(emptyList())
+
+        override suspend fun discardChanges(worktreeId: String) = Unit
+
+        override suspend fun commitAndPush(worktreeId: String, message: String) = Unit
+
+        override suspend fun mergePullRequest(worktreeId: String) = Unit
+
+        override suspend fun cloneProject(url: String): String = "fake-project"
+
+        override suspend fun addProjectFolder(path: String): String = "fake-project"
+
+        override suspend fun renameProject(projectId: String, name: String) = Unit
+
+        override suspend fun setProjectHidden(projectId: String, hidden: Boolean) = Unit
     }
 
 }
