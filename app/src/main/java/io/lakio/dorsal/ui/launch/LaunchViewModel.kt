@@ -10,6 +10,8 @@ import io.lakio.dorsal.domain.AgentKind
 import io.lakio.dorsal.domain.AgentLaunch
 import io.lakio.dorsal.domain.InstalledAgent
 import io.lakio.dorsal.domain.Project
+import io.lakio.dorsal.ui.components.FleetLoad
+import io.lakio.dorsal.ui.components.fleetLoad
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -29,6 +31,8 @@ data class LaunchState(
     val prompt: String,
     val count: Int,
     val baseBranch: String?,
+    /** Where the screen stands with the fleet's first data (R-1.6, N.6). */
+    val load: FleetLoad = FleetLoad(loading = false, error = null),
 )
 
 /** The choices the screen holds, folded into one state so the view model stays readable. */
@@ -59,12 +63,18 @@ class LaunchViewModel(
         ),
     )
 
+    // The connection and the first arrival fold into one input: combine tops out at five flows.
+    private val load = combine(fleet.connection, fleet.snapshotReceived) { connection, received ->
+        fleetLoad(received, connection)
+    }
+
     val state: StateFlow<LaunchState> = combine(
         fleet.snapshot,
         fleet.installedAgents,
+        load,
         settings.settings,
         form,
-    ) { snapshot, installed, current, choices ->
+    ) { snapshot, installed, load, current, choices ->
         val defaults = current.projectDefaults[choices.selectedProjectIds.firstOrNull()]
         val project = snapshot.projects.singleOrNull { it.id == choices.selectedProjectIds.firstOrNull() }
         LaunchState(
@@ -77,11 +87,15 @@ class LaunchViewModel(
             prompt = choices.prompt,
             count = choices.count,
             baseBranch = project?.mainBranch,
+            load = load,
         )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
-        initialValue = LaunchState(emptyList(), emptySet(), emptyList(), null, null, AgentKind.CHAT, "", 1, null),
+        initialValue = LaunchState(
+            emptyList(), emptySet(), emptyList(), null, null, AgentKind.CHAT, "", 1, null,
+            load = fleetLoad(fleet.snapshotReceived.value, fleet.connection.value),
+        ),
     )
 
     fun toggleProject(projectId: String) {

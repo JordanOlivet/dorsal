@@ -19,6 +19,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import io.lakio.dorsal.ui.components.EmptyState
+import io.lakio.dorsal.ui.components.ErrorState
+import io.lakio.dorsal.ui.components.LoadingState
 import io.lakio.dorsal.ui.dashboard.projectColor
 import java.time.LocalDate
 
@@ -36,6 +39,18 @@ fun DrawerPanel(state: DrawerState, onQueryChange: (String) -> Unit, onOpenAgent
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
+        if (state.load.error != null) {
+            ErrorState(state.load.error)
+            return@Column
+        }
+        if (state.load.loading) {
+            LoadingState()
+            return@Column
+        }
+        if (state.groups.isEmpty()) {
+            EmptyState(if (state.query.isBlank()) "No conversations yet." else "Nothing matches the search.")
+            return@Column
+        }
         LazyColumn(
             modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),

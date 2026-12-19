@@ -9,6 +9,8 @@ import io.lakio.dorsal.domain.Agent
 import io.lakio.dorsal.domain.FleetSnapshot
 import io.lakio.dorsal.domain.Project
 import io.lakio.dorsal.domain.search
+import io.lakio.dorsal.ui.components.FleetLoad
+import io.lakio.dorsal.ui.components.fleetLoad
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -19,7 +21,12 @@ import java.time.ZoneId
 
 /** The drawer's screen state (docs/SPEC.md, screen 4): the query and the conversations it keeps,
  * grouped by project, then by day, the newest day first. */
-data class DrawerState(val query: String, val groups: List<ProjectGroup>)
+data class DrawerState(
+    val query: String,
+    val groups: List<ProjectGroup>,
+    /** Where the screen stands with the fleet's first data (R-1.6, N.6). */
+    val load: FleetLoad = FleetLoad(loading = false, error = null),
+)
 
 /** One project's conversations in the drawer. */
 data class ProjectGroup(val project: Project, val days: List<DayGroup>)
@@ -32,12 +39,25 @@ class DrawerViewModel(private val fleet: FleetRepository) : ViewModel() {
 
     private val query = MutableStateFlow("")
 
-    val state: StateFlow<DrawerState> = combine(fleet.snapshot, query) { snapshot, current ->
-        DrawerState(query = current, groups = groupsOf(snapshot, snapshot.search(current)))
+    val state: StateFlow<DrawerState> = combine(
+        fleet.snapshot,
+        fleet.connection,
+        fleet.snapshotReceived,
+        query,
+    ) { snapshot, connection, received, current ->
+        DrawerState(
+            query = current,
+            groups = groupsOf(snapshot, snapshot.search(current)),
+            load = fleetLoad(received, connection),
+        )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
-        initialValue = DrawerState(query = "", groups = emptyList()),
+        initialValue = DrawerState(
+            query = "",
+            groups = emptyList(),
+            load = fleetLoad(fleet.snapshotReceived.value, fleet.connection.value),
+        ),
     )
 
     fun setQuery(value: String) {

@@ -24,6 +24,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import io.lakio.dorsal.domain.AgentKind
+import io.lakio.dorsal.ui.components.ErrorState
+import io.lakio.dorsal.ui.components.LoadingState
 
 // The new agent screen (docs/SPEC.md, screen 8): the project — preselected from where the launch was
 // asked for —, the base branch, the agent and its model, the surface, the prompt; one agent, the
@@ -65,6 +67,14 @@ fun LaunchScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            if (state.load.error != null) {
+                ErrorState(state.load.error)
+                return@Column
+            }
+            if (state.load.loading) {
+                LoadingState()
+                return@Column
+            }
             Text(text = "Projects", style = MaterialTheme.typography.titleMedium)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 state.projects.forEach { project ->
@@ -81,13 +91,23 @@ fun LaunchScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(text = "Agent", style = MaterialTheme.typography.titleMedium)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                state.installed.forEach { installed ->
-                    FilterChip(
-                        selected = state.agentType == installed.type,
-                        onClick = { onSetAgentType(installed.type) },
-                        label = { Text(text = installed.type) },
-                    )
+            if (state.installed.isEmpty()) {
+                // The instance reports no agent type yet — loading or none: the launch runs on the
+                // host's default either way (R-1.5, E.7d).
+                Text(
+                    text = "No agent types reported yet; the launch runs on the host's default.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    state.installed.forEach { installed ->
+                        FilterChip(
+                            selected = state.agentType == installed.type,
+                            onClick = { onSetAgentType(installed.type) },
+                            label = { Text(text = installed.type) },
+                        )
+                    }
                 }
             }
             val models = state.installed.firstOrNull { it.type == state.agentType }?.models.orEmpty()

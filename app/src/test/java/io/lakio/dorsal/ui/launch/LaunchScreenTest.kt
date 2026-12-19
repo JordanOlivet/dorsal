@@ -15,6 +15,7 @@ import androidx.compose.ui.test.performTextInput
 import io.lakio.dorsal.domain.AgentKind
 import io.lakio.dorsal.domain.InstalledAgent
 import io.lakio.dorsal.domain.Project
+import io.lakio.dorsal.ui.components.FleetLoad
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -42,6 +43,20 @@ class LaunchScreenTest {
         composeRule.onNodeWithText("Launch").performScrollTo().performClick()
 
         assertEquals(1, launches)
+    }
+
+    @Test
+    fun `the loading state stands in before the fleet arrives`() {
+        setScreen(state().copy(load = FleetLoad(loading = true)))
+
+        composeRule.onNodeWithText("Loading…").assertIsDisplayed()
+    }
+
+    @Test
+    fun `the screen says so when the instance reports no agent type`() {
+        setScreen(state().copy(installed = emptyList()))
+
+        composeRule.onNodeWithText("No agent types reported yet; the launch runs on the host's default.").assertIsDisplayed()
     }
 
     /** The screen over a state the test holds, so its callbacks move that state like a view model. */

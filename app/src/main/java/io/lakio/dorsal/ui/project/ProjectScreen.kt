@@ -33,6 +33,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import io.lakio.dorsal.domain.AgentState
+import io.lakio.dorsal.ui.components.EmptyState
+import io.lakio.dorsal.ui.components.ErrorState
+import io.lakio.dorsal.ui.components.LoadingState
 import io.lakio.dorsal.ui.components.stateLabel
 
 // The project detail (docs/SPEC.md, screen 5): its agents, its worktrees and branches, the changes
@@ -67,6 +70,19 @@ fun ProjectScreen(
         },
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
+            if (state.load.error != null) {
+                ErrorState(state.load.error)
+                return@Column
+            }
+            if (state.load.loading) {
+                LoadingState()
+                return@Column
+            }
+            if (state.project == null) {
+                // The fleet arrived without this project: it is gone or hidden, not loading.
+                EmptyState("This project is no longer in the fleet.")
+                return@Column
+            }
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),

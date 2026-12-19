@@ -15,6 +15,7 @@ import io.lakio.dorsal.domain.Project
 import io.lakio.dorsal.domain.Worktree
 import io.lakio.dorsal.ui.dashboard.DashboardScreen
 import io.lakio.dorsal.ui.dashboard.DashboardState
+import io.lakio.dorsal.ui.components.FleetLoad
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -39,6 +40,24 @@ class DrawerScreenTest {
         composeRule.onNodeWithText("Fix the parser").assertIsDisplayed()
         composeRule.onNodeWithText(LocalDate.ofEpochDay(2).toString()).assertIsDisplayed()
         composeRule.onNodeWithText(LocalDate.ofEpochDay(1).toString()).assertIsDisplayed()
+    }
+
+    @Test
+    fun `the drawer's loading state stands in before the fleet arrives`() {
+        setScreen(DrawerState(query = "", groups = emptyList(), load = FleetLoad(loading = true)))
+
+        composeRule.onNodeWithContentDescription("Open the conversations").performClick()
+
+        composeRule.onNodeWithText("Loading…").assertIsDisplayed()
+    }
+
+    @Test
+    fun `the drawer says so when no conversation waits`() {
+        setScreen(DrawerState(query = "", groups = emptyList()))
+
+        composeRule.onNodeWithContentDescription("Open the conversations").performClick()
+
+        composeRule.onNodeWithText("No conversations yet.").assertIsDisplayed()
     }
 
     private fun setScreen(drawer: DrawerState) {
