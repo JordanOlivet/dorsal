@@ -9,10 +9,12 @@ import io.lakio.dorsal.domain.Agent
 import io.lakio.dorsal.domain.AgentKind
 import io.lakio.dorsal.domain.AgentState
 import io.lakio.dorsal.domain.FleetSnapshot
+import io.lakio.dorsal.domain.OrcaClient
 import io.lakio.dorsal.domain.Project
 import io.lakio.dorsal.domain.Worktree
 import java.io.File
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -104,18 +106,44 @@ class FleetNotifierTest {
 
     @Test
     fun `a source switch re-anchors without posting the new fleet`() = runTest {
-        val client = FakeOrcaClient()
-        start(client)
-        client.fleet.value = snapshot(agent("a1", AgentState.RUNNING))
+        // The switch swaps the client underneath the repository: the re-anchor follows the client
+        // the snapshot carries, not the settings read at delivery (the review's race).
+        val first = FakeOrcaClient()
+        val second = FakeOrcaClient()
+        val source = MutableStateFlow<OrcaClient>(first)
+        settings = SettingsStore(File(app.cacheDir, "settings.json"), backgroundScope)
+        FleetNotifier(app, FleetRepository(source, backgroundScope), settings, backgroundScope).start()
         runCurrent()
 
-        settings.update { it.copy(activeSource = "inst-1") }
-        client.fleet.value = snapshot(agent("b1", AgentState.DONE), projectId = "p2", projectName = "atlas-web")
+        first.fleet.value = snapshot(agent("a1", AgentState.RUNNING))
+        runCurrent()
+
+        source.value = second
+        second.fleet.value = snapshot(agent("b1", AgentState.DONE), projectId = "p2", projectName = "atlas-web")
         runCurrent()
         assertTrue("the switch fired the new fleet as changes", shadow.allNotifications.isEmpty())
 
         // The new fleet's own transitions post from its anchor.
-        client.fleet.value = snapshot(agent("b1", AgentState.ERROR), projectId = "p2", projectName = "atlas-web")
+        second.fleet.value = snapshot(agent("b1", AgentState.ERROR), projectId = "p2", projectName = "atlas-web")
+        runCurrent()
+        assertEquals(2, shadow.allNotifications.size)
+    }
+
+    @Test
+    fun `the stale cache anchors nothing and the first live fold does`() = runTest {
+        val client = FakeOrcaClient()
+        start(client)
+
+        // The cache stands in at the launch, marked stale: it is not the live fleet.
+        client.fleet.value = snapshot(agent("a1", AgentState.RUNNING), stale = true)
+        runCurrent()
+        // The first live fold anchors: nothing posts for the fleet it loaded, however old the cache was.
+        client.fleet.value = snapshot(agent("a1", AgentState.DONE))
+        runCurrent()
+        assertTrue("the stale cache fired the live fold as changes", shadow.allNotifications.isEmpty())
+
+        // The live fleet's own transitions post from its anchor.
+        client.fleet.value = snapshot(agent("a1", AgentState.ERROR))
         runCurrent()
         assertEquals(2, shadow.allNotifications.size)
     }
@@ -163,10 +191,16 @@ class FleetNotifierTest {
         runCurrent()
     }
 
-    private fun snapshot(vararg agents: Agent, projectId: String = "p1", projectName: String = "northwind-api"): FleetSnapshot = FleetSnapshot(
+    private fun snapshot(
+        vararg agents: Agent,
+        projectId: String = "p1",
+        projectName: String = "northwind-api",
+        stale: Boolean = false,
+    ): FleetSnapshot = FleetSnapshot(
         projects = listOf(Project(projectId, projectName, "owner/$projectName", "main", "#2E7D32", null, pinned = false, hidden = false)),
         worktrees = listOf(Worktree("w1", projectId, "main", "/repos/$projectName", null)),
         agents = agents.toList(),
+        stale = stale,
     )
 
     private fun agent(id: String, state: AgentState): Agent = Agent(
