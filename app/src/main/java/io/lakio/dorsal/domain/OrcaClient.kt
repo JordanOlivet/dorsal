@@ -8,7 +8,7 @@ import kotlinx.coroutines.flow.Flow
 //
 // What the contract does not hold yet, and why: the connection state and the reconnection come with
 // RemoteOrcaClient (R-1.5), the demo being always connected; the instance store and the snapshot cache
-// belong to the data layer (R-1.4).
+// come with it too (R-1.5), the demo holding its fleet in memory.
 
 /** What an agent launch asks for (docs/SPEC.md, screen 8). */
 data class AgentLaunch(
