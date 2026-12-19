@@ -46,7 +46,7 @@ class LaunchViewModelTest {
     @BeforeEach
     fun setUp() {
         Dispatchers.setMain(UnconfinedTestDispatcher())
-        settings = SettingsStore(File(tempDir, "settings.json"))
+        settings = SettingsStore(File(tempDir, "settings.json"), scope)
     }
 
     @AfterEach
