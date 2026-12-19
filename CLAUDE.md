@@ -26,7 +26,7 @@ uv run tools/check.py        # the check: file size ratchet, ADR numbers, white 
 | Level | Command | Runs in CI |
 |-------|---------|------------|
 | unit | `.\gradlew.bat testDebugUnitTest` (JUnit Jupiter on the JVM: the domain, the protocol parsing, the demo mode, the diff logic, the counters, the filters, the layer import guard; the Compose UI tests of the main screens run here too, through Robolectric on JUnit 4 and the vintage engine — ADR-001, ADR-005) | yes |
-| integration | absent until the protocol spike (R-1.7): then the remote client against an in-process fake Orca server replaying recorded exchanges, on the JVM (ADR-001 superseded on that point then). In its place now: the protocol unit tests | no |
+| integration | `.\gradlew.bat testDebugUnitTest` (the protocol stack against an in-process fake Orca server on the JVM — a MockWebServer WebSocket upgrade replaying the sanitized recorded exchanges, `protocol/integration/`, ADR-007 superseding ADR-001 on that point; the live spike `LiveSpikeTest`, guarded by `DORSAL_SPIKE=1`, pairs with the real Orca of the machine and stays local) | yes; the live spike, no |
 | end-to-end | absent: no emulator or device on this machine nor in CI, and a run needs a window and a GPU. In its place: the Robolectric UI tests, then a manual verification on a real device, said in the report when it happens | no: needs a window and a GPU |
 
 ## Hot paths

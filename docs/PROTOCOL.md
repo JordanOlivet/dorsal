@@ -2,8 +2,8 @@
 
 Dorsal does not define a protocol: it speaks Orca's own remote runtime protocol, the one Orca's official mobile app, its CLI and its remote clients speak (ADR-003). Orca publishes no specification; the reference is Orca's source code (MIT). This file records the part Dorsal uses, with the source of each fact, so the client can be checked when Orca changes.
 
-- **Sources read**: `stablyai/orca` at commit `b57af16` (2026-12-18), paths below relative to its root. The live runtime probed: Orca 1.4.313 on Windows.
-- **Confidence**: the facts marked *(to confirm, R-1.7)* were read in the sources but not yet exercised by a client of ours; the protocol spike confirms them against a live Orca, then this file loses the mark.
+- **Sources read**: `stablyai/orca` at commit `b57af16` (2026-12-18), paths below relative to its root. The live runtime probed: Orca 1.4.313 on Windows. The checkout is 1.4.214; the mobile RPC server and the E2EE areas diff empty between `b57af16` and the `v1.4.313` tag (checked 2026-12-19), so the pinned sources describe the live host for the scope of this file.
+- **Confidence**: the protocol spike of 2026-12-19 exercised the handshake, the auths and the listings against that live host; what it confirmed is stated without a mark. The facts marked *(to confirm, …)* were read in the sources but not yet exercised, and the section 8 list says what stays open.
 
 ## 1. Transport
 
@@ -22,7 +22,7 @@ Dorsal does not define a protocol: it speaks Orca's own remote runtime protocol,
   - `publicKeyB64`: the host's X25519 public key, pinned by the client;
   - optional `pairedDeviceId`, `scope`, `hostDescriptor`; `relay` (ignored by Dorsal).
 - An offer is valid 10 minutes for a phone; an unused offer is reused until rotated (`orca pair --rotate`). Once paired, the device keeps its access until revoked in Orca (`orca pair devices`, `orca pair revoke <id>`, or the desktop's device list), which closes its live connections.
-- After the first connection, current clients replace the pairing token: they exchange it for a token of their own (`pairing.exchangeTicket`, `ticket-exchange-contract.ts`) and register an Ed25519 device key (`pairing.registerDeviceKey`, `device-key-registration-contract.ts`); later connections authenticate with that key. Dorsal follows the same path *(to confirm, R-1.7)*.
+- After the first connection, current clients replace the pairing token: they exchange it for a token of their own (`pairing.exchangeTicket`, `ticket-exchange-contract.ts`) and register an Ed25519 device key (`pairing.registerDeviceKey`, `device-key-registration-contract.ts`); later connections authenticate with that key. Dorsal follows the same path, confirmed live on 2026-12-19. Two facts the live run settled: only a socket that signed in with the pairing token itself may propose the replacement, and the registration **forks a key-only device row** — the response names the fork's `deviceId`, the token row keeps no key, and a reconnect presents the fork's id with a proof of purpose `auth` over the new transcript (`runtime-rpc-device-key-registration.ts`).
 - Dorsal stores, per instance: the endpoint, the pinned host public key, the device id, and the credential (token or device key) encrypted under a Keystore key (`docs/ARCHITECTURE.md`).
 
 ## 3. Handshake and encryption (E2EE v2)
@@ -56,7 +56,7 @@ The client checks that the host key equals the pinned one, and that the echoed n
 
 ### 3.3 Frames
 
-Every frame after the ready is sealed. Each direction keeps its own 64-bit counter, from 0, incremented per frame; the receiver expects the exact next value. Direction byte: 0 mobile-to-desktop, 1 desktop-to-mobile. Payload kind byte: 0 text (JSON), 1 binary.
+Every frame after the ready is sealed. Each direction keeps its own 64-bit counter, from 0, incremented per frame; the receiver expects the exact next value. Direction byte: 0 mobile-to-desktop, 1 desktop-to-mobile. Payload kind byte: 0 text (JSON), 1 binary. A live-host trap the spike paid for: counter 0 writes the same bytes under either endianness, so a little-endian counter passes every counter-0 vector and is rejected from the second frame on — the vectors pinning the layout must use non-zero counters.
 
 - **Header** (42 bytes): session id (32) ‖ direction (1) ‖ payload kind (1) ‖ counter (8, big-endian).
 - **XSalsa20-Poly1305**: the nonce (24 bytes) is derived, never random: session id bytes 0–11 ‖ frame version `2` ‖ direction ‖ payload kind ‖ `0` ‖ counter (8, big-endian). The frame is `nonce ‖ secretbox(header ‖ payload)`, the secretbox being NaCl's (16-byte MAC first, then the ciphertext). The receiver rebuilds the nonce, rejects a frame whose nonce differs, opens it and checks the header.
@@ -69,7 +69,9 @@ The first sealed frame (counter 0) is the auth, one of:
 - `{"type":"e2ee_auth","v":2,"transcriptHashB64":"…","deviceToken":"…"}` with the pairing token or the client's own token;
 - `{"type":"e2ee_auth","v":2,"transcriptHashB64":"…","deviceId":"…","deviceProofB64":"…"}` with a registered device key: an Ed25519 signature of `"orca-device-proof/v1\0auth\0" ‖ transcriptHash`.
 
-An optional `clientCapabilities` list can ride on the auth; hosts older than that field answer `bad_auth`, so Dorsal declares its capabilities after the auth instead (section 5). The host answers `{"type":"e2ee_authenticated","v":2,"transcriptHashB64":"…"}`; the client checks the hash equals its own, or aborts. A rejection closes the socket. RPC traffic follows; the official client pipelines its first requests right behind the auth.
+An optional `clientCapabilities` list can ride on the auth; hosts older than that field answer `bad_auth`, so Dorsal declares its capabilities after the auth instead (section 5). The host answers `{"type":"e2ee_authenticated","v":2,"transcriptHashB64":"…"}`; the client checks the hash equals its own, or aborts. Dorsal waits for that frame before its first request; the live run confirms the RPC answers follow.
+
+The rejection path, confirmed live (`mobile-e2ee-auth-validation.ts`): the host seals an error frame before closing — `{"type":"e2ee_error","error":{"code":"…","deviceId":"…"?}}` with codes `bad_auth`, `bad_proof`, `unauthorized`, `device_revoked` or `registry_unavailable` — and closes with the reason "Invalid e2ee_auth", "Unauthorized" or "Device registry unavailable". Separately, the host closes with 4003 "Too many decryption failures" after five consecutive frames that fail to open, and stays silent below that (`e2ee-channel.ts`): RPC silence on a live socket is a decrypt-failure signal, not a hang, and a client must not read it as one.
 
 A legacy v1 scheme (NaCl box with a nonce prefix, a bare `e2ee_authenticated`) exists for old clients; Dorsal speaks v2 only.
 
@@ -97,7 +99,7 @@ Sources: `mobile/src/transport/rpc/rpc-wire-types.ts`, `src/shared/remote-runtim
 
 ## 7. The methods Dorsal uses
 
-All are in Orca's mobile allowlist (`src/main/runtime/rpc/server/runtime-rpc-mobile-*.ts`). Parameters and results follow the schemas of `src/shared/rpc-contract/`; each method's exact shape is pinned by a recorded exchange in the tests when the client implements it (R-1.7, R-1.5).
+All are in Orca's mobile allowlist (`src/main/runtime/rpc/server/runtime-rpc-mobile-*.ts`). Parameters and results follow the schemas of `src/shared/rpc-contract/`; the shapes the spike exercised are pinned by the recorded exchanges of 2026-12-19 (`app/src/test/resources/spike/exchanges.jsonl`, replayed by `ProtocolIntegrationTest`, ADR-007), and the client's own methods join them as it implements them (R-1.5).
 
 | Feature | Methods |
 |---------|---------|
@@ -112,10 +114,17 @@ All are in Orca's mobile allowlist (`src/main/runtime/rpc/server/runtime-rpc-mob
 
 What Dorsal never calls: the relay methods, push registration (`notifications.registerPush`: Orca's push gateway serves Orca's app), pairing offers (a paired client cannot create them), and everything outside the MVP.
 
-## 8. Open points for the spike (R-1.7)
+## 8. What the spike confirmed, and what stays open
 
-- The handshake, the transcript and both frame layouts in Kotlin, checked against `mobile-e2ee-v2-fixtures.ts`, then against a live Orca.
-- The token exchange and device-key registration after the first auth.
-- Which subscription carries the fleet's state changes, and how a terminal agent's error and stopped states show.
-- The mapping from an agent's session id to its terminal handle (`agent.show`), for `terminal.send`.
-- The result shapes of `repo.list`, `worktree.list`, `agent.list`, `agent.read` over the socket, recorded as the first exchanges of the integration tests.
+Confirmed against the live host on 2026-12-19 (Orca 1.4.313, the journal of that day has the run):
+
+- The handshake, the transcript and both frame layouts in Kotlin: the host selects aes-256-gcm when both ciphers are offered; a sealed text frame travels as base64 in a WebSocket text message, a binary-kind frame as a raw binary message (`mobile-e2ee-v2-desktop-session.ts`, `openText`/`sealText`).
+- The token auth, the `e2ee_authenticated` hash check, `status.get`, `runtime.clientCapabilities.update`, `repo.list`, `worktree.list`, `agent.list`, `agent.show` and `agent.read` on a terminal agent.
+- The token exchange, the device-key registration and the fork it creates; a second connection authenticated by the device key lists again.
+- The result shapes of the four listings, recorded as the integration fixture (section 7).
+
+Still open, each with the subject that reaches it:
+
+- Which subscription carries the fleet's state changes (`agentSession.subscribeStatus` vs `session.tabs.subscribeAll`), and how a terminal agent's error and stopped states show — R-1.5 and R-2; the spike was observation-only and the live fleet showed `working` and `done` states only.
+- The mapping from an agent's session id to the terminal handle `terminal.send` addresses — `agent.show` answered for a terminal agent; the send itself needs a live interaction, R-2.
+- The pairing URL advertised a tailnet endpoint (`ws://100.64.0.5:6768`) that worked from the same machine; whether a phone on another network pairs the same way stays for the device verification of R-1.8.
