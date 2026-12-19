@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
@@ -111,15 +112,17 @@ fun ChangesScreen(
                         item("diff-header") {
                             Text(text = selected.path, style = MaterialTheme.typography.titleSmall)
                         }
-                        parseDiff(selected.patch).forEach { hunk ->
-                            item("hunk-${hunk.header}") {
+                        // The keys are positions, not content: two identical deleted lines carry the
+                        // same null number and the same text, and a reused key crashes the list.
+                        parseDiff(selected.patch).forEachIndexed { hunkIndex, hunk ->
+                            item("hunk-$hunkIndex-${hunk.header}") {
                                 Text(
                                     text = hunk.header,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
-                            items(hunk.lines, key = { line -> "${hunk.header}-${line.newNumber}-${line.text.hashCode()}" }) { line ->
+                            itemsIndexed(hunk.lines, key = { index, _ -> "hunk-$hunkIndex-$index" }) { _, line ->
                                 DiffRow(line)
                             }
                         }

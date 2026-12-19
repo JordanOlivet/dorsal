@@ -2,6 +2,7 @@ package io.lakio.dorsal.ui.changes
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -38,6 +39,31 @@ class ChangesScreenTest {
 
         assertEquals(listOf("The review's fixes"), committed)
         assertEquals(listOf("w1"), discarded)
+    }
+
+    @Test
+    fun `two identical deleted lines do not collide as keys`() {
+        val change = FileChange(
+            worktreeId = "w1",
+            path = "src/A.kt",
+            oldPath = null,
+            status = ChangeStatus.MODIFIED,
+            additions = 0,
+            deletions = 2,
+            patch = "@@ -1,2 +0,0 @@\n-dup\n-dup",
+        )
+        composeRule.setContent {
+            ChangesScreen(
+                state = ChangesState(files = listOf(change), selected = change),
+                onSelect = {},
+                onDiscard = {},
+                onCommitAndPush = {},
+                onMerge = {},
+                onBack = {},
+            )
+        }
+
+        assertEquals(2, composeRule.onAllNodesWithText("dup").fetchSemanticsNodes().size)
     }
 
     private fun setScreen() {
