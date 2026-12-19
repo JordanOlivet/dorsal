@@ -86,4 +86,7 @@ data class QuestionItem(
 sealed interface ConversationEvent {
     data class Snapshot(val items: List<ConversationItem>) : ConversationEvent
     data class Item(val item: ConversationItem) : ConversationEvent
+
+    /** An item the host took away, by its id: a compaction tombstone (docs/PROTOCOL.md section 7). */
+    data class Removed(val itemId: String) : ConversationEvent
 }

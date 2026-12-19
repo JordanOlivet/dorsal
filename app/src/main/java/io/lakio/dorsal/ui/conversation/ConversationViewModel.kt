@@ -9,6 +9,7 @@ import io.lakio.dorsal.domain.Agent
 import io.lakio.dorsal.domain.ApprovalIntent
 import io.lakio.dorsal.domain.ConversationEvent
 import io.lakio.dorsal.domain.ConversationItem
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -16,26 +17,31 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-/** The conversation's screen state (docs/SPEC.md, screen 6): the items folded from the events, and
- * the agent they belong to, for its title, its state and the input bar. */
+/** The conversation's screen state (docs/SPEC.md, screen 6): the items folded from the events, the
+ * agent they belong to, for its title, its state and the input bar, and the error that stopped the
+ * read, when the conversation could not be opened (a terminal agent until R-2, a dead session). */
 data class ConversationState(
     val items: List<ConversationItem>,
     val agent: Agent?,
+    val loadError: String? = null,
 )
 
 /** The conversation's view model: the events fold into items — a streamed message replaces the item
- * at its id — and the intents pass through to the client. */
+ * at its id, a removal takes one away — and the intents pass through to the client. A read that
+ * fails ends in [ConversationState.loadError], never in a crash. */
 class ConversationViewModel(
     private val fleet: FleetRepository,
     private val sessionId: String,
 ) : ViewModel() {
 
     private val items = MutableStateFlow<List<ConversationItem>>(emptyList())
+    private val loadError = MutableStateFlow<String?>(null)
 
-    val state: StateFlow<ConversationState> = combine(items, fleet.snapshot) { current, snapshot ->
+    val state: StateFlow<ConversationState> = combine(items, loadError, fleet.snapshot) { current, error, snapshot ->
         ConversationState(
             items = current,
             agent = snapshot.agents.singleOrNull { it.sessionId == sessionId },
+            loadError = error,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -45,11 +51,18 @@ class ConversationViewModel(
 
     init {
         viewModelScope.launch {
-            fleet.conversation(sessionId).collect { event ->
-                items.value = when (event) {
-                    is ConversationEvent.Snapshot -> event.items
-                    is ConversationEvent.Item -> items.value.with(event.item)
+            try {
+                fleet.conversation(sessionId).collect { event ->
+                    items.value = when (event) {
+                        is ConversationEvent.Snapshot -> event.items
+                        is ConversationEvent.Item -> items.value.with(event.item)
+                        is ConversationEvent.Removed -> items.value.filterNot { it.id == event.itemId }
+                    }
                 }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                loadError.value = error.message ?: "the conversation could not be read"
             }
         }
     }

@@ -64,6 +64,14 @@ class Subscription internal constructor(
 
     /** The frames as they arrive. */
     val frames: ReceiveChannel<String> get() = sink
+
+    /** Stop listening: the subscription is no longer replayed and its frames are dropped. The host
+     *  releases the stream when the socket closes; the unsubscribe RPC waits for a caller that
+     *  proves it needs it (docs/PROTOCOL.md section 4). */
+    internal fun cancel() {
+        active = false
+        sink.close()
+    }
 }
 
 class RemoteConnection(
@@ -293,6 +301,7 @@ class RemoteConnection(
                 }
                 val subscription = subscriptionById[response.id]
                 if (subscription != null) {
+                    if (!subscription.active) continue // the caller cancelled: the frames are dropped
                     if (response.ok && response.result != null) {
                         subscription.sink.trySend(response.result.toString())
                     } else {

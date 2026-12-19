@@ -28,6 +28,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -74,6 +75,24 @@ class ConversationViewModelTest {
     }
 
     @Test
+    fun `a removal takes the item away`() {
+        val vm = subscribe(viewModel())
+        client.events.tryEmit(ConversationEvent.Snapshot(listOf(message("m1", "One"), message("m2", "Two"))))
+        client.events.tryEmit(ConversationEvent.Removed("m1"))
+
+        assertEquals(listOf("m2"), vm.state.value.items.map { it.id })
+    }
+
+    @Test
+    fun `a failed read ends in the load error, never in a crash`() {
+        client.conversationFailure = "the terminal conversation arrives with R-2"
+        val vm = subscribe(viewModel())
+
+        assertEquals("the terminal conversation arrives with R-2", vm.state.value.loadError)
+        assertEquals(emptyList<String>(), vm.state.value.items.map { it.id })
+    }
+
+    @Test
     fun `the intents reach the client`() {
         val vm = viewModel()
 
@@ -116,7 +135,9 @@ class ConversationViewModelTest {
             MutableStateFlow(Connection(ConnectionState.CONNECTED))
 
         val events = MutableSharedFlow<ConversationEvent>(extraBufferCapacity = 16)
-        override fun conversation(agentSessionId: String): Flow<ConversationEvent> = events
+        var conversationFailure: String? = null
+        override fun conversation(agentSessionId: String): Flow<ConversationEvent> =
+            conversationFailure?.let { failure -> flow { throw IllegalStateException(failure) } } ?: events
 
         override fun changes(worktreeId: String): Flow<List<FileChange>> = flowOf(emptyList())
 

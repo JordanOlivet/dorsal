@@ -123,13 +123,4 @@ private fun parsePullRequest(element: JsonElement?): LinkedPullRequest? {
     return LinkedPullRequest(number, url, pullRequest.string("title") ?: "")
 }
 
-// The lenient readers: a field that is absent, null or of another kind reads as null, and the
-// callers log what a null costs them (docs/PROTOCOL.md section 5: unknown fields ignored).
-private fun JsonObject.string(field: String): String? =
-    (this[field] as? JsonPrimitive)?.takeIf { it.isString }?.content
-
-private fun JsonObject.boolean(field: String): Boolean? =
-    (this[field] as? JsonPrimitive)?.takeIf { !it.isString }?.content?.toBooleanStrictOrNull()
-
-private fun JsonObject.long(field: String): Long? =
-    (this[field] as? JsonPrimitive)?.takeIf { !it.isString }?.content?.toLongOrNull()
+// The lenient readers live in JsonReaders.kt, shared with the conversation fold.

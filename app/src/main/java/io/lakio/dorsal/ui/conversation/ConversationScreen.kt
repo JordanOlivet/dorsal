@@ -99,6 +99,14 @@ fun ConversationScreen(
         },
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
+            state.loadError?.let { error ->
+                Text(
+                    text = error,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.fillMaxWidth().padding(16.dp).testTag("conversationError"),
+                )
+            }
             if (state.agent?.kind == AgentKind.TERMINAL && needsYou(state.agent)) {
                 QuickReplies(onPick = onSend)
             }

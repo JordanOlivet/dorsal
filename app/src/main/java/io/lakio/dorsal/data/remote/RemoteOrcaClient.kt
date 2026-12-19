@@ -2,6 +2,7 @@ package io.lakio.dorsal.data.remote
 
 import android.util.Log
 import io.lakio.dorsal.data.CredentialVault
+import io.lakio.dorsal.domain.AgentKind
 import io.lakio.dorsal.domain.AgentLaunch
 import io.lakio.dorsal.domain.ApprovalIntent
 import io.lakio.dorsal.domain.Connection
@@ -22,6 +23,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 // The remote implementation of OrcaClient (docs/ARCHITECTURE.md): the connection lives in
 // RemoteConnection — the handshake, the auth, the frame router and the replayed subscriptions — and
@@ -50,6 +52,10 @@ class RemoteOrcaClient(
     override val connection: StateFlow<Connection> = connectionState
 
     private val host = RemoteConnection(instance, vault, scope)
+
+    // The folds of the conversations opened, by session: shared by the collectors and read by the
+    // writes for their targets (E.7c). One per session, held for the client's life.
+    private val folds = java.util.concurrent.ConcurrentHashMap<String, ConversationFold>()
 
     override val snapshot: Flow<FleetSnapshot> = callbackFlow {
         host.start(
@@ -81,7 +87,34 @@ class RemoteOrcaClient(
         }
     }
 
-    override fun conversation(agentSessionId: String): Flow<ConversationEvent> = failingFlow("the conversation")
+    // The conversation of a chat agent (E.7b): one subscription per collector, folded into the
+    // events the screens collect. The fold is shared per session: the conversation and the approvals
+    // screens collect the same conversation, and the writes (E.7c) address the items and the
+    // revisions the fold holds. A terminal agent has no structured session: its conversation arrives
+    // with R-2, the session id to terminal handle mapping (the D.6 decision).
+    override fun conversation(agentSessionId: String): Flow<ConversationEvent> = flow {
+        val agent = fleet.value?.agents?.singleOrNull { it.sessionId == agentSessionId }
+        if (agent?.kind == AgentKind.TERMINAL) {
+            throw OrcaRemoteException("the terminal conversation arrives with R-2")
+        }
+        val worktreeId = agent?.worktreeId ?: ""
+        val fold = folds.getOrPut(agentSessionId) { ConversationFold { Log.w(TAG, it) } }
+        val subscription = host.subscribe(
+            "agentSession.subscribe",
+            JsonObject(mapOf("sessionId" to JsonPrimitive(agentSessionId))),
+        )
+        try {
+            while (true) {
+                val frame = subscription.frames.receive()
+                for (event in fold.apply(frame, agentSessionId, worktreeId)) {
+                    emit(event)
+                }
+                if (fold.ended) break
+            }
+        } finally {
+            subscription.cancel()
+        }
+    }
 
     override fun changes(worktreeId: String): Flow<List<FileChange>> = failingFlow("the changes")
 
