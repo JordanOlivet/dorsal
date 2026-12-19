@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="ic_launcher_background">#FF0B3954</color>
-    <!-- The launch window background of the light theme; values-night holds the dark one. -->
+    <!-- The launch window background: the theme's default follows the system night (values-night);
+         the explicit pair lets the activity set the background the theme mode actually runs, so a
+         forced theme never flashes the other one's colour (R-1.6, N.5). -->
     <color name="window_background">#FFFBFE</color>
+    <color name="window_background_light">#FFFBFE</color>
+    <color name="window_background_dark">#1C1B1F</color>
 </resources>

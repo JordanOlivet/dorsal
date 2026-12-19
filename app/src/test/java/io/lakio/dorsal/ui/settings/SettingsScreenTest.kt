@@ -37,6 +37,7 @@ class SettingsScreenTest {
     private val removals = mutableListOf<String>()
     private val projectSwitches = mutableListOf<Pair<String, Boolean>>()
     private val backgroundSwitches = mutableListOf<Boolean>()
+    private var grantedNotifications = 0
     private var addedProjects = 0
     private var addedInstances = 0
 
@@ -109,6 +110,8 @@ class SettingsScreenTest {
         setScreen(AppSettings(), emptyList())
 
         composeRule.onNodeWithTag("grantNotifications").performScrollTo().assertIsDisplayed().performClick()
+
+        assertEquals(1, grantedNotifications)
     }
 
     @Test
@@ -135,6 +138,7 @@ class SettingsScreenTest {
                 onSetSource = { sources += it },
                 onSetProjectNotifications = { id, enabled -> projectSwitches += id to enabled },
                 onSetBackgroundConnection = { backgroundSwitches += it },
+                onRequestNotifications = { grantedNotifications += 1 },
                 onAddInstance = { addedInstances += 1 },
                 onRenameInstance = { id, name -> renames += id to name },
                 onRemoveInstance = { removals += it },
