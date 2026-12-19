@@ -14,6 +14,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import io.lakio.dorsal.AppContainer
+import io.lakio.dorsal.NotificationTap
 import io.lakio.dorsal.data.FakeCredentialVault
 import java.util.Base64
 import org.junit.Assert.assertTrue
@@ -122,6 +123,30 @@ class DorsalAppTest {
         composeRule.onNode(hasText("Refactor the booking service", substring = true) and hasClickAction()).performClick()
 
         composeRule.onNodeWithTag("conversationInput").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a notification tap on an agent opens its conversation`() {
+        val app = container()
+        app.settings.update { it.copy(demoAccepted = true) }
+
+        composeRule.setContent {
+            DorsalApp(app, notificationTap = NotificationTap.Session("nw-a1"), onNotificationTapHandled = {})
+        }
+
+        composeRule.onNodeWithTag("conversationInput").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a notification tap on a project opens the project`() {
+        val app = container()
+        app.settings.update { it.copy(demoAccepted = true) }
+
+        composeRule.setContent {
+            DorsalApp(app, notificationTap = NotificationTap.Project("northwind-api"), onNotificationTapHandled = {})
+        }
+
+        composeRule.onNodeWithText("Launch agents").assertIsDisplayed()
     }
 
     /** A pairing offer for a host that refuses at once: the walk never waits on its connection. */

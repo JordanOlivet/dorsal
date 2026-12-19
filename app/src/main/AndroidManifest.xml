@@ -6,6 +6,9 @@
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
 
+    <!-- The agent notifications (R-1.6): asked at runtime on API 33+; the settings show their state. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
     <!-- No backup until the credential vault decides what may leave the device (docs/ARCHITECTURE.md). -->
     <application
         android:name=".DorsalApplication"

@@ -14,6 +14,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import io.lakio.dorsal.AppContainer
+import io.lakio.dorsal.NotificationTap
 import io.lakio.dorsal.data.PairOutcome
 import io.lakio.dorsal.ui.addproject.AddProjectScreen
 import io.lakio.dorsal.ui.addproject.AddProjectViewModel
@@ -46,7 +47,9 @@ import io.lakio.dorsal.ui.welcome.WelcomeScreen
 fun DorsalApp(
     container: AppContainer,
     deepLink: Uri? = null,
+    notificationTap: NotificationTap? = null,
     onDeepLinkHandled: () -> Unit = {},
+    onNotificationTapHandled: () -> Unit = {},
 ) {
     val settings by container.settings.settings.collectAsState()
     var showPairing by remember { mutableStateOf(false) }
@@ -70,6 +73,18 @@ fun DorsalApp(
                 is PairOutcome.NotPaired -> Log.w(TAG, "the orca://pair link will not pair: ${outcome.reason}")
             }
             onDeepLinkHandled()
+        }
+
+        // A notification tap (R-1.6): open what it names — the agent's conversation or the project
+        // of its group — the way the dashboard's walk does.
+        LaunchedEffect(notificationTap) {
+            val tap = notificationTap ?: return@LaunchedEffect
+            val route = when (tap) {
+                is NotificationTap.Session -> DorsalDestinations.conversation(tap.sessionId)
+                is NotificationTap.Project -> DorsalDestinations.project(tap.projectId)
+            }
+            navController.navigate(route) { launchSingleTop = true }
+            onNotificationTapHandled()
         }
 
         NavHost(navController = navController, startDestination = start) {
