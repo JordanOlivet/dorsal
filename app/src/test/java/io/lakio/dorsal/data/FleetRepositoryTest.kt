@@ -1,0 +1,91 @@
+package io.lakio.dorsal.data
+
+import io.lakio.dorsal.domain.Agent
+import io.lakio.dorsal.domain.AgentKind
+import io.lakio.dorsal.domain.AgentLaunch
+import io.lakio.dorsal.domain.AgentState
+import io.lakio.dorsal.domain.ApprovalIntent
+import io.lakio.dorsal.domain.ConversationEvent
+import io.lakio.dorsal.domain.FileChange
+import io.lakio.dorsal.domain.FleetSnapshot
+import io.lakio.dorsal.domain.OrcaClient
+import io.lakio.dorsal.domain.Project
+import io.lakio.dorsal.domain.Worktree
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Test
+
+/** The repository folds the client's snapshot into a StateFlow and passes the rest through. */
+@OptIn(ExperimentalCoroutinesApi::class)
+class FleetRepositoryTest {
+
+    @Test
+    fun `the snapshot starts empty and takes the client's emissions`() = runTest {
+        val client = FakeOrcaClient()
+        val repository = FleetRepository(client, backgroundScope)
+        runCurrent()
+        assertEquals(FleetSnapshot(emptyList(), emptyList(), emptyList()), repository.snapshot.value)
+
+        val fleet = FleetSnapshot(
+            projects = listOf(Project("p1", "Demo", "owner/demo", "main", "#737373", null, false, false)),
+            worktrees = listOf(Worktree("w1", "p1", "main", "/repos/demo", null)),
+            agents = listOf(
+                Agent("a1", "w1", AgentKind.CHAT, "claude", null, "First work", AgentState.RUNNING, 0L, null),
+            ),
+        )
+        client.fleet.value = fleet
+        runCurrent()
+        assertEquals(fleet, repository.snapshot.value)
+    }
+
+    @Test
+    fun `the reads and the writes reach the client`() = runTest {
+        val client = FakeOrcaClient()
+        val repository = FleetRepository(client, backgroundScope)
+
+        assertEquals(client.conversationFlow, repository.conversation("a1"))
+        assertEquals(client.changesFlow, repository.changes("w1"))
+        repository.send("a1", "hello")
+        assertEquals("a1" to "hello", client.sent)
+    }
+
+    /** The client the repository is wired to: a snapshot the test sets, and the calls it records. */
+    private class FakeOrcaClient : OrcaClient {
+        val fleet = MutableStateFlow(FleetSnapshot(emptyList(), emptyList(), emptyList()))
+        override val snapshot: Flow<FleetSnapshot> = fleet
+
+        val conversationFlow = flowOf<ConversationEvent>(ConversationEvent.Snapshot(emptyList()))
+        override fun conversation(agentSessionId: String): Flow<ConversationEvent> = conversationFlow
+
+        val changesFlow = flowOf<List<FileChange>>(emptyList())
+        override fun changes(worktreeId: String): Flow<List<FileChange>> = changesFlow
+
+        var sent: Pair<String, String>? = null
+        override suspend fun send(agentSessionId: String, text: String) {
+            sent = agentSessionId to text
+        }
+
+        override suspend fun respondToApproval(agentSessionId: String, approvalItemId: String, intent: ApprovalIntent) {
+            error("unused by this test")
+        }
+
+        override suspend fun respondToQuestion(agentSessionId: String, questionItemId: String, answer: String) {
+            error("unused by this test")
+        }
+
+        override suspend fun launch(spec: AgentLaunch): String = error("unused by this test")
+
+        override suspend fun interrupt(agentSessionId: String) {
+            error("unused by this test")
+        }
+
+        override suspend fun restart(agentSessionId: String) {
+            error("unused by this test")
+        }
+    }
+}

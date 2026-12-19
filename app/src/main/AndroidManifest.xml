@@ -3,6 +3,7 @@
 
     <!-- No backup until the credential vault decides what may leave the device (docs/ARCHITECTURE.md). -->
     <application
+        android:name=".DorsalApplication"
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
