@@ -1,5 +1,10 @@
 package io.lakio.dorsal.ui.settings
 
+import android.Manifest
+import android.app.Activity
+import android.app.NotificationManager
+import android.os.Build
+import android.util.Log
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,6 +22,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -25,15 +31,18 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.core.app.ActivityCompat
 import io.lakio.dorsal.data.ThemeModeSetting
 import io.lakio.dorsal.domain.Instance
 
 // The settings screen (docs/SPEC.md, screen 11): the theme, the source the fleet comes from, the
-// saved instances and the projects. The pairing sheet opens from here and from the welcome (E.10);
-// the notifications wait for R-1.6.
+// notifications, the saved instances and the projects. The pairing sheet opens from here and from
+// the welcome (E.10).
 
 /** The settings screen; every intent goes back to the view model that holds the settings. */
 @Composable
@@ -41,12 +50,18 @@ fun SettingsScreen(
     state: SettingsScreenState,
     onSetThemeMode: (ThemeModeSetting) -> Unit,
     onSetSource: (String?) -> Unit,
+    onSetProjectNotifications: (String, Boolean) -> Unit,
+    onSetBackgroundConnection: (Boolean) -> Unit,
     onAddInstance: () -> Unit,
     onRenameInstance: (String, String) -> Unit,
     onRemoveInstance: (String) -> Unit,
     onOpenAddProject: () -> Unit,
     onBack: () -> Unit,
 ) {
+    val context = LocalContext.current
+    // Read live at composition: the notifier re-reads it per event, so a grant takes effect at once;
+    // only this line lags, until the next recomposition.
+    val notificationsEnabled = context.getSystemService(NotificationManager::class.java).areNotificationsEnabled()
     Scaffold(
         topBar = {
             TopAppBar(
@@ -92,6 +107,67 @@ fun SettingsScreen(
                             onClick = { onSetSource(instance.id) },
                             label = { Text(text = instance.name) },
                             modifier = Modifier.testTag("source-${instance.id}"),
+                        )
+                    }
+                }
+            }
+            Section(title = "Notifications") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Switch(
+                        checked = state.settings.backgroundConnection,
+                        onCheckedChange = onSetBackgroundConnection,
+                        modifier = Modifier.testTag("backgroundConnection"),
+                    )
+                    Column {
+                        Text(text = "Keep the connection in background", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            text = "Dorsal watches the agents while the app is in the background.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                if (!notificationsEnabled) {
+                    Text(
+                        text = "Notifications are off for Dorsal; agent changes will not reach the shade.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        Button(
+                            onClick = {
+                                val activity = context as? Activity
+                                if (activity != null) {
+                                    ActivityCompat.requestPermissions(
+                                        activity,
+                                        arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                                        REQUEST_NOTIFICATIONS,
+                                    )
+                                } else {
+                                    Log.w(TAG, "the settings cannot ask for the notification permission without an activity")
+                                }
+                            },
+                            modifier = Modifier.testTag("grantNotifications"),
+                        ) {
+                            Text(text = "Grant")
+                        }
+                    }
+                }
+                state.projects.forEach { project ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(text = project.name, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                        Switch(
+                            checked = state.settings.projectDefaults[project.id]?.notifications ?: true,
+                            onCheckedChange = { enabled -> onSetProjectNotifications(project.id, enabled) },
+                            modifier = Modifier.testTag("notifications-${project.id}"),
                         )
                     }
                 }
@@ -204,3 +280,6 @@ private fun ThemeModeSetting.label(): String = when (this) {
     ThemeModeSetting.LIGHT -> "Light"
     ThemeModeSetting.DARK -> "Dark"
 }
+
+private const val TAG = "SettingsScreen"
+private const val REQUEST_NOTIFICATIONS = 41

@@ -9,11 +9,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import io.lakio.dorsal.AppContainer
+import io.lakio.dorsal.FleetWatchService
 import io.lakio.dorsal.NotificationTap
 import io.lakio.dorsal.data.PairOutcome
 import io.lakio.dorsal.ui.addproject.AddProjectScreen
@@ -205,14 +207,25 @@ fun DorsalApp(
                 )
             }
             composable(DorsalDestinations.SETTINGS) {
+                val context = LocalContext.current
                 val settingsViewModel: SettingsViewModel = viewModel(
-                    factory = SettingsViewModel.factory(container.settings, container.instances, container.credentials),
+                    factory = SettingsViewModel.factory(
+                        container.settings,
+                        container.instances,
+                        container.credentials,
+                        container.fleet,
+                        // The background watch reaches the service through this control: the view
+                        // model holds no Android (ADR-006), the root package does (R-1.6, N.4).
+                        onBackgroundConnectionChanged = { enabled -> FleetWatchService.setEnabled(context, enabled) },
+                    ),
                 )
                 val state by settingsViewModel.state.collectAsState()
                 SettingsScreen(
                     state = state,
                     onSetThemeMode = settingsViewModel::setThemeMode,
                     onSetSource = settingsViewModel::setSource,
+                    onSetProjectNotifications = settingsViewModel::setProjectNotifications,
+                    onSetBackgroundConnection = settingsViewModel::setBackgroundConnection,
                     onAddInstance = { showPairing = true },
                     onRenameInstance = settingsViewModel::renameInstance,
                     onRemoveInstance = settingsViewModel::removeInstance,
