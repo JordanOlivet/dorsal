@@ -36,6 +36,19 @@ class SettingsStoreTest {
     }
 
     @Test
+    fun `a write that fails logs a warning and keeps the change`() {
+        val store = SettingsStore(File(folder.root, "missing/settings.json"))
+
+        store.update { it.copy(demoAccepted = true) }
+
+        assertTrue(store.settings.value.demoAccepted)
+        assertTrue(
+            "the failed write was not logged",
+            ShadowLog.getLogs().any { it.type == Log.WARN },
+        )
+    }
+
+    @Test
     fun `a corrupt file falls back to the default and logs a warning`() {
         settingsFile().writeText("{ not json")
 
