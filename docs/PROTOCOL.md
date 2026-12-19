@@ -137,4 +137,4 @@ Still open, each with the subject that reaches it:
 - How a terminal agent's error and stopped states show — R-2; the live fleet showed `working`, `done` and `waiting` only, and the R-1.5 probe watched a launch reach `waiting`.
 - The RPC `worktree.rm` selector refuses the workspace-suffixed id the launch names (`selector_not_found`), while the CLI removes the entry by it — the two selector forms differ, R-2 reaches the terminal side.
 - The mapping from an agent's session id to the terminal handle `terminal.send` addresses — `agent.show` answered for a terminal agent; the send itself needs a live interaction, R-2.
-- The pairing URL advertised a tailnet endpoint (`ws://100.64.0.5:6768`) that worked from the same machine; whether a phone on another network pairs the same way stays for the device verification of R-1.8.
+- The pairing URL advertised a tailnet endpoint (`ws://100.64.0.5:6768`) that worked from the same machine; whether a phone on another network pairs the same way stays for the device run that R-1.6 joins — the "R-1.8" this line once named is the import guard, a different subject.
