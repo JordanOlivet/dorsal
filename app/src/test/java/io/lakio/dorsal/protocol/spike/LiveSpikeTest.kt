@@ -98,7 +98,7 @@ class LiveSpikeTest {
         val deviceId = offer.result.deviceId
         val code = decodePairCode(offer.result.pairingUrl)
         secrets.add(code.deviceToken)
-        log("pairing offer for device $deviceId at ${code.endpoint}")
+        log("pairing offer for device $deviceId (pairedDeviceId ${code.pairedDeviceId}) at ${code.endpoint}")
         try {
             val session = openSession(code) { transcriptHash ->
                 authWithDeviceToken(transcriptHash, code.deviceToken)
@@ -126,14 +126,16 @@ class LiveSpikeTest {
             }
 
             // The ticket exchange and the device key, then a second connection authenticated by the
-            // device key instead of the pairing token.
+            // device key instead of the pairing token. Registering the key forks a key-only device
+            // row and the response names it; the reconnect authenticates as that fork, because the
+            // token row keeps no key of its own.
             val newToken = randomHex(32)
             secrets.add(newToken)
             call(session, "pairing.exchangeTicket", JsonObject(mapOf("deviceToken" to JsonPrimitive(newToken))))
             val deviceSecret = randomBytes(32)
             val devicePublic = Ed25519PrivateKeyParameters(deviceSecret).generatePublicKey().encoded
             val proof = deviceProof(session.transcriptHash, deviceSecret, "register")
-            call(
+            val registered = call(
                 session,
                 "pairing.registerDeviceKey",
                 JsonObject(
@@ -144,11 +146,14 @@ class LiveSpikeTest {
                     )
                 )
             )
+            val keyedDeviceId = registered.jsonObject["deviceId"]?.jsonPrimitive?.content
+                ?: fail("registerDeviceKey returned no deviceId")
+            log("device key registered on the forked device $keyedDeviceId")
             session.close()
             log("first connection closed")
 
             val second = openSession(code) { transcriptHash ->
-                authWithDeviceKey(transcriptHash, code.pairedDeviceId, deviceSecret)
+                authWithDeviceKey(transcriptHash, keyedDeviceId, deviceSecret)
             }
             call(second, "repo.list", JsonObject(emptyMap()))
             second.close()
@@ -158,6 +163,92 @@ class LiveSpikeTest {
             log("pairing revoked for device $deviceId")
         }
         writeRecordings()
+    }
+
+    // The R-1.7 diagnostic probe: after a successful handshake and auth, five random frames go to
+    // the host. Five consecutive decrypt failures close the socket with 4003 (the host channel's
+    // trackDecryptFailure), so a close proves the frames reach the decryption stage, and no close
+    // proves they never get there.
+    @Test
+    fun `five garbage frames after auth probe the host channel`() {
+        assumeTrue(
+            System.getenv("DORSAL_SPIKE") == "1",
+            "the live spike needs DORSAL_SPIKE=1 and a running Orca"
+        )
+
+        val offer = json.decodeFromString<OfferEnvelope>(runOrca("pair", "--mobile", "--json"))
+        val deviceId = offer.result.deviceId
+        val code = decodePairCode(offer.result.pairingUrl)
+        secrets.add(code.deviceToken)
+        log("probe pairing for device $deviceId at ${code.endpoint}")
+        try {
+            val session = openSession(code) { transcriptHash ->
+                authWithDeviceToken(transcriptHash, code.deviceToken)
+            }
+            for (index in 0 until 5) {
+                val sent = session.webSocket.send(
+                    Base64.getEncoder().encodeToString(randomBytes(60))
+                )
+                log("probe frame $index, sent=$sent")
+            }
+            val frame = session.inbox.poll(PROBE_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            when (frame) {
+                null -> log("probe result: no frame and no close in ${PROBE_TIMEOUT_SECONDS}s")
+                is String -> log("probe result: text frame ${frame.take(160)}")
+                is ByteString -> log("probe result: binary frame ${frame.size} bytes")
+                else -> log("probe result: ${frame.javaClass.simpleName} $frame")
+            }
+            session.close()
+        } finally {
+            runOrca("pair", "revoke", deviceId)
+            log("probe pairing revoked for device $deviceId")
+        }
+    }
+
+    // The second R-1.7 probe: four garbage frames leave the host at four decrypt failures and its
+    // inbound counter untouched; a status.get at counter 1 then either fails as the fifth (a 4003
+    // close, so its frame is malformed for the host) or opens and resets the failures (a reply, or
+    // silence with no close, so the frame opens and the reply is lost on the host's send side).
+    @Test
+    fun `four garbage frames then status get discriminate decrypt from dispatch`() {
+        assumeTrue(
+            System.getenv("DORSAL_SPIKE") == "1",
+            "the live spike needs DORSAL_SPIKE=1 and a running Orca"
+        )
+
+        val offer = json.decodeFromString<OfferEnvelope>(runOrca("pair", "--mobile", "--json"))
+        val deviceId = offer.result.deviceId
+        val code = decodePairCode(offer.result.pairingUrl)
+        secrets.add(code.deviceToken)
+        log("probe2 pairing for device $deviceId at ${code.endpoint}")
+        try {
+            val session = openSession(code) { transcriptHash ->
+                authWithDeviceToken(transcriptHash, code.deviceToken)
+            }
+            for (index in 0 until 4) {
+                val sent = session.webSocket.send(
+                    Base64.getEncoder().encodeToString(randomBytes(60))
+                )
+                log("probe2 garbage $index, sent=$sent")
+            }
+            val id = session.correlator.nextRequestId()
+            val request = session.stream.seal(
+                encodeRequest(id, "status.get", JsonObject(emptyMap())).toByteArray(),
+                E2EEPayloadKind.TEXT
+            )
+            log("probe2 status.get at counter 1, sent=${session.webSocket.send(Base64.getEncoder().encodeToString(request))}")
+            val frame = session.inbox.poll(PROBE_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            when (frame) {
+                null -> log("probe2 result: no close and no reply — status.get opened, the reply was lost")
+                is String -> log("probe2 result: text frame ${frame.take(200)}")
+                is ByteString -> log("probe2 result: binary frame ${frame.size} bytes")
+                else -> log("probe2 result: ${frame.javaClass.simpleName} $frame")
+            }
+            session.close()
+        } finally {
+            runOrca("pair", "revoke", deviceId)
+            log("probe2 pairing revoked for device $deviceId")
+        }
     }
 
     // One connection: the hello and the ready in clear, the handshake validated against the pinned
@@ -220,8 +311,10 @@ class LiveSpikeTest {
             "sending the auth frame, ${authFrame.size} bytes, " +
                 "sent=${webSocket.send(Base64.getEncoder().encodeToString(authFrame))}"
         )
-        val authenticated = parseAuthenticated(openSealedJson(stream, inbox))
-            ?: fail("no authenticated frame")
+        val firstFrame = openSealedJson(stream, inbox)
+        val authenticated = parseAuthenticated(firstFrame)
+            // The host seals an e2ee_error frame before closing on a failed auth; log its code.
+            ?: fail("no authenticated frame; the host sealed: ${scrub(firstFrame)}")
         if (!authenticatedMatches(authenticated, sessionKeys.transcriptHash)) {
             fail("the authenticated hash differs from ours")
         }
@@ -240,7 +333,8 @@ class LiveSpikeTest {
         log("sending $method, sent=${session.webSocket.send(Base64.getEncoder().encodeToString(request))}")
         val text = openSealedJson(session.stream, session.inbox)
         val response = parseResponse(text) ?: fail("unparsable response to $method")
-        recorded.add(RecordedExchange(method, params.toString(), scrub(json.encodeToString(response))))
+        // The params carry the exchanged ticket, so they are scrubbed like the response.
+        recorded.add(RecordedExchange(method, scrub(params.toString()), scrub(json.encodeToString(response))))
         log("$method ok")
         if (!response.ok) {
             fail("$method failed: ${response.error?.code} ${response.error?.message}")
@@ -337,6 +431,7 @@ class LiveSpikeTest {
 
     private companion object {
         const val FRAME_TIMEOUT_SECONDS = 15L
+        const val PROBE_TIMEOUT_SECONDS = 12L
     }
 
     private object FailureMarker {
