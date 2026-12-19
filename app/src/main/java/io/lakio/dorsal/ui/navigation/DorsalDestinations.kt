@@ -14,4 +14,8 @@ object DorsalDestinations {
     const val CHANGES = "changes/{worktreeId}"
     const val ADD_PROJECT = "addProject"
     const val SETTINGS = "settings"
+
+    fun project(projectId: String): String = "project/$projectId"
+
+    fun conversation(sessionId: String): String = "conversation/$sessionId"
 }

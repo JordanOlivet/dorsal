@@ -37,7 +37,7 @@ class DorsalAppTest {
 
         composeRule.onNodeWithText("Try the demo").performClick()
 
-        composeRule.onNodeWithText("Dashboard").assertIsDisplayed()
+        composeRule.onNodeWithText("northwind-api").assertIsDisplayed()
     }
 
     @Test
@@ -47,6 +47,6 @@ class DorsalAppTest {
 
         composeRule.setContent { DorsalApp(app) }
 
-        composeRule.onNodeWithText("Dashboard").assertIsDisplayed()
+        composeRule.onNodeWithText("northwind-api").assertIsDisplayed()
     }
 }
