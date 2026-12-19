@@ -6,20 +6,22 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 /**
- * The import guard of docs/ARCHITECTURE.md (ADR-006): `domain` and `protocol` import nothing from
- * Android or OkHttp, so the JVM tests reach them, nor from the layers above them — the root
- * package is the `app` layer, `R` included. It reads import lines only: a fully qualified name
- * in the code slips through, as a review catches it.
+ * The import guard of docs/ARCHITECTURE.md (ADR-006). `domain` and `protocol` import nothing from
+ * Android or OkHttp, so the JVM tests reach them, nor from the layers above them. `ui` is split by
+ * file: its view models import no Android framework, no Compose, no `protocol`, no `data.remote`
+ * and no root-package class; its screens import no `protocol` and no `data.remote`. The root
+ * package is the `app` layer, `R` and the container included. It reads import lines only: a fully
+ * qualified name in the code slips through, as a review catches it.
  */
 class LayerImportsTest {
 
     @Test
-    fun `domain and protocol import only what their layer may`() {
+    fun `every source file imports only what its rule allows`() {
         val violations = SOURCE_ROOTS.flatMap { root ->
-            FORBIDDEN_BY_LAYER.flatMap { (layer, forbidden) ->
-                File(root, layer).walk()
-                    .filter { it.extension == "kt" }
-                    .flatMap { file -> forbiddenImports(file.readText(), forbidden).map { "${file.path}: $it" } }
+            RULES.flatMap { rule ->
+                File(root, rule.dir).walk()
+                    .filter { it.extension == "kt" && rule.appliesTo(it) }
+                    .flatMap { file -> forbiddenImports(file.readText(), rule.forbidden).map { "${file.path}: $it" } }
                     .toList()
             }
         }
@@ -45,7 +47,7 @@ class LayerImportsTest {
             import io.lakio.dorsal.ui.DorsalApp
         """.trimIndent()
 
-        val found = forbiddenImports(source, FORBIDDEN_BY_LAYER.getValue("protocol"))
+        val found = forbiddenImports(source, PROTOCOL_FORBIDDEN)
 
         val expected = listOf(
             "import android.os.Bundle",
@@ -55,6 +57,41 @@ class LayerImportsTest {
         )
         assertEquals(expected, found)
     }
+
+    @Test
+    fun `the view-model rule reports UI and wire imports and allows logic ones`() {
+        val source = """
+            package io.lakio.dorsal.ui.dashboard
+
+            import androidx.lifecycle.ViewModel
+            import androidx.compose.runtime.Composable
+            import android.widget.Toast
+            import io.lakio.dorsal.domain.Project
+            import io.lakio.dorsal.data.FleetRepository
+            import io.lakio.dorsal.protocol.Message
+            import io.lakio.dorsal.data.remote.RemoteOrcaClient
+            import io.lakio.dorsal.AppContainer
+        """.trimIndent()
+
+        val found = forbiddenImports(source, VIEW_MODEL_FORBIDDEN)
+
+        val expected = listOf(
+            "import androidx.compose.runtime.Composable",
+            "import android.widget.Toast",
+            "import io.lakio.dorsal.protocol.Message",
+            "import io.lakio.dorsal.data.remote.RemoteOrcaClient",
+            "import io.lakio.dorsal.AppContainer",
+        )
+        assertEquals(expected, found)
+    }
+
+    // One rule per source subset: the directory to scan, which files of it the rule governs, and
+    // the imports those files may not make.
+    private data class Rule(
+        val dir: String,
+        val appliesTo: (File) -> Boolean,
+        val forbidden: List<Regex>,
+    )
 
     private companion object {
         // Gradle runs the unit tests from the module's directory. AGP compiles both roots; the
@@ -66,11 +103,37 @@ class LayerImportsTest {
         // A class of the root package: `R`, `MainActivity`, the application container.
         private val APP_LAYER = Regex("""^import io\.lakio\.dorsal\.[A-Z]""")
 
+        // The Android framework and widgets, kept apart from `androidx` so a view model may still
+        // use `androidx.lifecycle` while using no Compose and no widget.
+        private val ANDROID = Regex("""^import android\.""")
+
+        private val COMPOSE = Regex("""^import androidx\.compose\.""")
+
+        private val DATA_REMOTE = Regex("""^import io\.lakio\.dorsal\.data\.remote\.""")
+
         private fun layer(name: String) = Regex("""^import io\.lakio\.dorsal\.$name\.""")
 
-        val FORBIDDEN_BY_LAYER = mapOf(
-            "domain" to PLATFORM + APP_LAYER + listOf("protocol", "data", "ui").map(::layer),
-            "protocol" to PLATFORM + APP_LAYER + listOf("data", "ui").map(::layer),
+        private val PROTOCOL = layer("protocol")
+
+        private val DOMAIN_FORBIDDEN = PLATFORM + APP_LAYER + listOf("protocol", "data", "ui").map(::layer)
+
+        private val PROTOCOL_FORBIDDEN = PLATFORM + APP_LAYER + listOf("data", "ui").map(::layer)
+
+        // A view model is logic: it talks to the repository and the domain, never to a screen, a
+        // widget, the wire or the container.
+        private val VIEW_MODEL_FORBIDDEN = listOf(ANDROID, COMPOSE, PROTOCOL, DATA_REMOTE, APP_LAYER)
+
+        // A screen renders and drives through its view model: it never touches the wire directly.
+        private val SCREEN_FORBIDDEN = listOf(PROTOCOL, DATA_REMOTE)
+
+        private val viewModels: (File) -> Boolean = { it.name.endsWith("ViewModel.kt") }
+        private val screens: (File) -> Boolean = { !it.name.endsWith("ViewModel.kt") }
+
+        val RULES = listOf(
+            Rule("domain", { true }, DOMAIN_FORBIDDEN),
+            Rule("protocol", { true }, PROTOCOL_FORBIDDEN),
+            Rule("ui", viewModels, VIEW_MODEL_FORBIDDEN),
+            Rule("ui", screens, SCREEN_FORBIDDEN),
         )
 
         fun forbiddenImports(source: String, forbidden: List<Regex>): List<String> =
