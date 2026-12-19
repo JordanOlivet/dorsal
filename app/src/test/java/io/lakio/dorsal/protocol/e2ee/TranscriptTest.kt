@@ -26,7 +26,7 @@ class TranscriptTest {
     @Test
     fun `the direct variant drops the relay host id from both context blocks`() {
         val direct = e2EEFixtureHandshake(
-            context = fixtureRelayContext.copy(transport = "direct", relayHostId = null)
+            context = fixtureRelayContextWire.copy(transport = "direct", relayHostId = null)
         )
         // The relay host id is 16 bytes per context block, and "direct" is one byte longer than
         // "relay": 1347 - 2 * 16 + 2.

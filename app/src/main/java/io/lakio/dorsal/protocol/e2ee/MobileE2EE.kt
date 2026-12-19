@@ -13,46 +13,12 @@ const val E2EE_VERSION = 2
 private const val MOBILE_TO_DESKTOP = "mobile-to-desktop"
 private const val DESKTOP_TO_MOBILE = "desktop-to-mobile"
 
-data class E2EEContext(
-    val protocol: String,
-    val initiator: String,
-    val responder: String,
-    val transport: String,
-    val relayHostId: String? = null
-)
-
-data class E2EEHelloCapabilities(
-    val framing: List<Int>,
-    val payloadKinds: List<String>,
-    val ciphers: List<String>? = null
-)
-
-data class E2EESelection(
-    val framing: Int,
-    val payloadKinds: List<String>,
-    val cipher: String? = null
-)
-
-data class E2EEHello(
-    val clientPublicKeyB64: String,
-    val clientNonceB64: String,
-    val capabilities: E2EEHelloCapabilities,
-    val context: E2EEContext
-)
-
-data class E2EEReady(
-    val desktopPublicKeyB64: String,
-    val clientNonceB64: String,
-    val desktopNonceB64: String,
-    val selection: E2EESelection,
-    val context: E2EEContext
-)
-
 // The validated hello and ready with their decoded bytes, as Orca's MobileE2EEV2Handshake carries
-// them: the transcript and the key schedule work on raw bytes, never on the base64 text.
+// them: the transcript and the key schedule work on raw bytes, never on the base64 text. The wire
+// types live in Handshake.kt, where the validation lives.
 data class E2EEHandshake(
-    val hello: E2EEHello,
-    val ready: E2EEReady,
+    val hello: E2EEHelloWire,
+    val ready: E2EEReadyWire,
     val clientPublicKey: ByteArray,
     val desktopPublicKey: ByteArray,
     val clientNonce: ByteArray,
@@ -98,7 +64,7 @@ fun encodeTranscript(handshake: E2EEHandshake): ByteArray {
     return out.toByteArray()
 }
 
-private fun contextFields(prefix: String, context: E2EEContext): List<Pair<String, ByteArray>> = listOf(
+private fun contextFields(prefix: String, context: E2EEContextWire): List<Pair<String, ByteArray>> = listOf(
     "$prefix.context.protocol" to utf8(context.protocol),
     "$prefix.context.initiator" to utf8(context.initiator),
     "$prefix.context.responder" to utf8(context.responder),
