@@ -16,7 +16,7 @@ import io.lakio.dorsal.domain.ConnectionState
 
 /** Where a screen stands with the fleet's first data (R-1.6, N.6): a pure fold the view models run,
  * so the loading and the error are tested without a screen. */
-data class FleetLoad(val loading: Boolean, val error: String?)
+data class FleetLoad(val loading: Boolean, val error: String? = null)
 
 fun fleetLoad(received: Boolean, connection: Connection): FleetLoad = when {
     received -> FleetLoad(loading = false, error = null)

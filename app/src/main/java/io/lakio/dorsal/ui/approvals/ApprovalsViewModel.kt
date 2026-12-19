@@ -13,6 +13,8 @@ import io.lakio.dorsal.domain.ConversationEvent
 import io.lakio.dorsal.domain.ConversationItem
 import io.lakio.dorsal.domain.Project
 import io.lakio.dorsal.domain.QuestionItem
+import io.lakio.dorsal.ui.components.FleetLoad
+import io.lakio.dorsal.ui.components.fleetLoad
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
@@ -29,7 +31,11 @@ import kotlinx.coroutines.launch
 
 /** The approvals' screen state (docs/SPEC.md, screen 7): the agents that need a person, newest
  * first, each with what waits for an answer in its conversation. */
-data class ApprovalsState(val entries: List<ApprovalEntry>)
+data class ApprovalsState(
+    val entries: List<ApprovalEntry>,
+    /** Where the screen stands with the fleet's first data (R-1.6, N.6). */
+    val load: FleetLoad = FleetLoad(loading = false, error = null),
+)
 
 /** One agent that needs a person: its project, and the conversation items still unanswered. */
 data class ApprovalEntry(
@@ -58,7 +64,12 @@ class ApprovalsViewModel(private val fleet: FleetRepository) : ViewModel() {
             }
         }
 
-    val state: StateFlow<ApprovalsState> = combine(fleet.snapshot, pendingByAgent) { snapshot, pending ->
+    val state: StateFlow<ApprovalsState> = combine(
+        fleet.snapshot,
+        fleet.connection,
+        fleet.snapshotReceived,
+        pendingByAgent,
+    ) { snapshot, connection, received, pending ->
         ApprovalsState(
             entries = snapshot.agents
                 .filter { needsYou(it.state) }
@@ -70,11 +81,15 @@ class ApprovalsViewModel(private val fleet: FleetRepository) : ViewModel() {
                         pending = pending[agent.sessionId].orEmpty().filter { it.isPending() },
                     )
                 },
+            load = fleetLoad(received, connection),
         )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
-        initialValue = ApprovalsState(entries = emptyList()),
+        initialValue = ApprovalsState(
+            entries = emptyList(),
+            load = fleetLoad(fleet.snapshotReceived.value, fleet.connection.value),
+        ),
     )
 
     fun respondToApproval(agentSessionId: String, approvalItemId: String, intent: ApprovalIntent) {

@@ -9,7 +9,9 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import io.lakio.dorsal.domain.ChangeStatus
 import io.lakio.dorsal.domain.FileChange
+import io.lakio.dorsal.ui.components.FleetLoad
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -64,6 +66,26 @@ class ChangesScreenTest {
         }
 
         assertEquals(2, composeRule.onAllNodesWithText("dup").fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun `the loading state stands in before the fleet arrives`() {
+        composeRule.setContent {
+            ChangesScreen(
+                state = ChangesState(files = emptyList(), selected = null, load = FleetLoad(loading = true)),
+                onSelect = {},
+                onDiscard = {},
+                onCommitAndPush = {},
+                onMerge = {},
+                onBack = {},
+            )
+        }
+
+        composeRule.onNodeWithText("Loading…").assertIsDisplayed()
+        assertTrue(
+            "the empty text shows while the fleet is still loading",
+            composeRule.onAllNodesWithText("No changes waiting on this worktree.").fetchSemanticsNodes().isEmpty(),
+        )
     }
 
     private fun setScreen() {

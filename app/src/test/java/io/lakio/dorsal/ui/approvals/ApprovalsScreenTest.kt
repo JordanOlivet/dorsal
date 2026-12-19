@@ -2,6 +2,7 @@ package io.lakio.dorsal.ui.approvals
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import io.lakio.dorsal.domain.Agent
@@ -13,7 +14,9 @@ import io.lakio.dorsal.domain.ApprovalItem
 import io.lakio.dorsal.domain.ApprovalKind
 import io.lakio.dorsal.domain.ApprovalOption
 import io.lakio.dorsal.domain.Project
+import io.lakio.dorsal.ui.components.FleetLoad
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -55,6 +58,26 @@ class ApprovalsScreenTest {
         }
 
         composeRule.onNodeWithText("Nothing needs you.").assertIsDisplayed()
+    }
+
+    @Test
+    fun `the loading state stands in before the fleet arrives`() {
+        composeRule.setContent {
+            ApprovalsScreen(
+                state = ApprovalsState(entries = emptyList(), load = FleetLoad(loading = true)),
+                onRespondApproval = { _, _, _ -> },
+                onRespondQuestion = { _, _, _ -> },
+                onSend = { _, _ -> },
+                onOpenAgent = {},
+                onBack = {},
+            )
+        }
+
+        composeRule.onNodeWithText("Loading…").assertIsDisplayed()
+        assertTrue(
+            "the empty text shows while the fleet is still loading",
+            composeRule.onAllNodesWithText("Nothing needs you.").fetchSemanticsNodes().isEmpty(),
+        )
     }
 
     private fun setScreen() {
