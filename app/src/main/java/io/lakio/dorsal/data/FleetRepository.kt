@@ -2,6 +2,7 @@ package io.lakio.dorsal.data
 
 import io.lakio.dorsal.domain.AgentLaunch
 import io.lakio.dorsal.domain.ApprovalIntent
+import io.lakio.dorsal.domain.Connection
 import io.lakio.dorsal.domain.ConversationEvent
 import io.lakio.dorsal.domain.FileChange
 import io.lakio.dorsal.domain.FleetSnapshot
@@ -30,6 +31,8 @@ class FleetRepository(
     )
 
     val installedAgents: Flow<List<InstalledAgent>> = client.installedAgents
+
+    val connection: StateFlow<Connection> = client.connection
 
     fun conversation(agentSessionId: String): Flow<ConversationEvent> = client.conversation(agentSessionId)
 

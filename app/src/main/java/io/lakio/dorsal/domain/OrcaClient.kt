@@ -1,6 +1,7 @@
 package io.lakio.dorsal.domain
 
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
 
 // The one boundary to Orca (docs/ARCHITECTURE.md "Principles"): every screen talks to this interface,
 // and its two implementations — DemoOrcaClient and RemoteOrcaClient — are swapped in the settings, so
@@ -29,6 +30,9 @@ interface OrcaClient {
 
     /** The whole fleet and every change to it: the view models derive their screen states from it. */
     val snapshot: Flow<FleetSnapshot>
+
+    /** Where the client stands with its host: the demo is always connected (R-1.5). */
+    val connection: StateFlow<Connection>
 
     /** An agent's conversation: its items at opening, then the streamed ones (docs/SPEC.md, screen 6). */
     fun conversation(agentSessionId: String): Flow<ConversationEvent>

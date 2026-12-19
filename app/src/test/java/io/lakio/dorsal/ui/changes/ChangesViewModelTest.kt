@@ -4,6 +4,8 @@ import io.lakio.dorsal.data.FleetRepository
 import io.lakio.dorsal.domain.AgentLaunch
 import io.lakio.dorsal.domain.ApprovalIntent
 import io.lakio.dorsal.domain.ChangeStatus
+import io.lakio.dorsal.domain.Connection
+import io.lakio.dorsal.domain.ConnectionState
 import io.lakio.dorsal.domain.ConversationEvent
 import io.lakio.dorsal.domain.FileChange
 import io.lakio.dorsal.domain.FleetSnapshot
@@ -16,6 +18,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -85,6 +88,8 @@ class ChangesViewModelTest {
         )
 
         override val snapshot: Flow<FleetSnapshot> = flowOf(FleetSnapshot(emptyList(), emptyList(), emptyList()))
+        override val connection: StateFlow<Connection> =
+            MutableStateFlow(Connection(ConnectionState.CONNECTED))
 
         override fun conversation(agentSessionId: String): Flow<ConversationEvent> =
             flowOf(ConversationEvent.Snapshot(emptyList()))

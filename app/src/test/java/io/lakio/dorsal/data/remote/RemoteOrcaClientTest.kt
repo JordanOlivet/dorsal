@@ -1,10 +1,16 @@
 package io.lakio.dorsal.data.remote
 
 import io.lakio.dorsal.data.FakeCredentialVault
+import io.lakio.dorsal.domain.ConnectionState
 import io.lakio.dorsal.domain.Instance
 import io.lakio.dorsal.protocol.e2ee.generateX25519KeyPair
 import io.lakio.dorsal.protocol.integration.FakeOrcaServer
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
@@ -12,14 +18,17 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertThrows
-import org.junit.jupiter.api.Assertions.assertTrue
-import org.junit.jupiter.api.Test
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
 
 // The integration level of the remote client (ADR-007): the whole client — handshake, auth, the
-// version check, the capabilities and the listings — driven against the in-process fake Orca server
-// replaying the recorded exchanges, so it runs in CI with no device and no live Orca.
+// version check, the capabilities, the listings, the connection state and the reconnect — driven
+// against the in-process fake Orca server replaying the recorded exchanges, so it runs in CI with
+// no device and no live Orca. Robolectric because the client logs through android.util.Log.
+@RunWith(RobolectricTestRunner::class)
 class RemoteOrcaClientTest {
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -41,48 +50,97 @@ class RemoteOrcaClientTest {
     fun `the client folds the recorded listings into a snapshot`() {
         val server = FakeOrcaServer(generateX25519KeyPair(), loadRecordings())
         val url = server.start(connections = 1)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val vault = FakeCredentialVault()
         vault.putToken(INSTANCE_ID, "integration-test-token")
         val client = RemoteOrcaClient(
             Instance(INSTANCE_ID, "Desk", url, server.desktopPublicKeyB64, null, null),
-            vault
+            vault,
+            scope
         )
         try {
             val snapshot = runBlocking { withTimeout(TIMEOUT_MS) { client.snapshot.first() } }
-            assertTrue(snapshot.projects.isNotEmpty(), "the snapshot carried no project")
-            assertTrue(snapshot.worktrees.isNotEmpty(), "the snapshot carried no worktree")
-            assertTrue(snapshot.agents.isNotEmpty(), "the snapshot carried no agent")
+            assertTrue("the snapshot carried no project", snapshot.projects.isNotEmpty())
+            assertTrue("the snapshot carried no worktree", snapshot.worktrees.isNotEmpty())
+            assertTrue("the snapshot carried no agent", snapshot.agents.isNotEmpty())
             val projectIds = snapshot.projects.map { it.id }.toSet()
-            snapshot.worktrees.forEach { assertTrue(it.projectId in projectIds, "worktree ${it.id} joins no project") }
+            snapshot.worktrees.forEach {
+                assertTrue("worktree ${it.id} joins no project", it.projectId in projectIds)
+            }
             val worktreeIds = snapshot.worktrees.map { it.id }.toSet()
-            snapshot.agents.forEach { assertTrue(it.worktreeId in worktreeIds, "agent ${it.sessionId} joins no worktree") }
-            snapshot.projects.forEach { assertTrue(it.color.matches(COLOR), "project ${it.id} carried ${it.color}") }
+            snapshot.agents.forEach {
+                assertTrue("agent ${it.sessionId} joins no worktree", it.worktreeId in worktreeIds)
+            }
+            snapshot.projects.forEach {
+                assertTrue("project ${it.id} carried ${it.color}", it.color.matches(COLOR))
+            }
         } finally {
+            scope.cancel()
             server.stop()
         }
     }
 
     @Test
-    fun `a host outside the supported versions is refused with a clear message`() {
-        val recordings = loadRecordings() + (
-            "status.get" to JsonObject(mapOf("runtimeProtocolVersion" to JsonPrimitive(4)))
-            )
+    fun `a host outside the supported versions ends at failed with a clear reason`() {
+        val recordings = loadRecordings() + ("status.get" to JsonObject(mapOf("runtimeProtocolVersion" to JsonPrimitive(4))))
         val server = FakeOrcaServer(generateX25519KeyPair(), recordings)
         val url = server.start(connections = 1)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val vault = FakeCredentialVault()
         vault.putToken(INSTANCE_ID, "integration-test-token")
         val client = RemoteOrcaClient(
             Instance(INSTANCE_ID, "Desk", url, server.desktopPublicKeyB64, null, null),
-            vault
+            vault,
+            scope
         )
         try {
-            val error = assertThrows(OrcaRemoteException::class.java) {
-                runBlocking { withTimeout(TIMEOUT_MS) { client.snapshot.first() } }
+            val collected = scope.launch { client.snapshot.collect {} }
+            val failed = runBlocking {
+                withTimeout(TIMEOUT_MS) { client.connection.first { it.state == ConnectionState.FAILED } }
             }
-            assertTrue(error.message!!.contains("protocol version 4"), "the message says: ${error.message}")
+            assertTrue("the reason says: ${failed.reason}", failed.reason!!.contains("protocol version 4"))
+            collected.cancel()
         } finally {
+            scope.cancel()
             server.stop()
         }
+    }
+
+    @Test
+    fun `a lost host reconnects with the backoff`() {
+        val server = FakeOrcaServer(generateX25519KeyPair(), loadRecordings())
+        val url = server.start(connections = 2)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val vault = FakeCredentialVault()
+        vault.putToken(INSTANCE_ID, "integration-test-token")
+        val client = RemoteOrcaClient(
+            Instance(INSTANCE_ID, "Desk", url, server.desktopPublicKeyB64, null, null),
+            vault,
+            scope
+        )
+        try {
+            val collected = scope.launch { client.snapshot.collect {} }
+            runBlocking {
+                withTimeout(TIMEOUT_MS) { client.connection.first { it.state == ConnectionState.CONNECTED } }
+            }
+            server.stop()
+            val reconnecting = runBlocking {
+                withTimeout(TIMEOUT_MS) { client.connection.first { it.state == ConnectionState.RECONNECTING } }
+            }
+            assertTrue("the reason says: ${reconnecting.reason}", reconnecting.reason!!.contains("retrying"))
+            collected.cancel()
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `the backoff doubles from 500ms and caps at 60s`() {
+        assertEquals(500L, backoffMillis(0))
+        assertEquals(1000L, backoffMillis(1))
+        assertEquals(16_000L, backoffMillis(5))
+        assertEquals(60_000L, backoffMillis(8))
+        assertEquals(60_000L, backoffMillis(30))
     }
 
     private companion object {

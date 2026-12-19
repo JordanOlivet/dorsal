@@ -2,6 +2,8 @@ package io.lakio.dorsal
 
 import io.lakio.dorsal.domain.AgentLaunch
 import io.lakio.dorsal.domain.ApprovalIntent
+import io.lakio.dorsal.domain.Connection
+import io.lakio.dorsal.domain.ConnectionState
 import io.lakio.dorsal.domain.ConversationEvent
 import io.lakio.dorsal.domain.FileChange
 import io.lakio.dorsal.domain.FleetSnapshot
@@ -9,6 +11,7 @@ import io.lakio.dorsal.domain.InstalledAgent
 import io.lakio.dorsal.domain.OrcaClient
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flowOf
 
 /**
@@ -21,6 +24,8 @@ class FakeOrcaClient(
 
     val fleet = MutableStateFlow(initial)
     override val snapshot: Flow<FleetSnapshot> = fleet
+    override val connection: StateFlow<Connection> =
+        MutableStateFlow(Connection(ConnectionState.CONNECTED))
 
     val conversationFlow = flowOf<ConversationEvent>(ConversationEvent.Snapshot(emptyList()))
     override fun conversation(agentSessionId: String): Flow<ConversationEvent> = conversationFlow

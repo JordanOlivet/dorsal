@@ -4,6 +4,8 @@ import android.util.Log
 import io.lakio.dorsal.data.CredentialVault
 import io.lakio.dorsal.domain.AgentLaunch
 import io.lakio.dorsal.domain.ApprovalIntent
+import io.lakio.dorsal.domain.Connection
+import io.lakio.dorsal.domain.ConnectionState
 import io.lakio.dorsal.domain.ConversationEvent
 import io.lakio.dorsal.domain.FileChange
 import io.lakio.dorsal.domain.FleetSnapshot
@@ -31,13 +33,18 @@ import io.lakio.dorsal.protocol.rpc.parseResponse
 import java.security.SecureRandom
 import java.util.Base64
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -50,24 +57,39 @@ import okhttp3.WebSocketListener
 import okio.ByteString
 
 // The remote implementation of OrcaClient (docs/ARCHITECTURE.md): one WebSocket per instance carrying
-// the E2EE v2 session of `protocol`, the listings folded into a snapshot. The subscriptions, the
-// reconnection and the writes land in the steps that follow (R-1.5 E.6 and E.7); until then the
-// members that need them fail loudly instead of pretending to work.
+// the E2EE v2 session of `protocol`, the listings folded into a snapshot, the fleet stream keeping it
+// current and the backoff reconnecting it. A rejection no retry would fix ends at FAILED; a transport
+// failure reconnects with the backoff Orca's app uses. The conversation and the writes land with
+// R-1.5 E.7; until then the members that need them fail loudly instead of pretending to work.
 
 /** A failure of the remote side that the settings and the screens must show, never swallow. */
-class OrcaRemoteException(message: String) : Exception(message)
+open class OrcaRemoteException(message: String) : Exception(message)
+
+/** A rejection no retry would fix: the handshake, the version, the auth or a clear host error. */
+class OrcaFatalException(message: String) : OrcaRemoteException(message)
 
 class RemoteOrcaClient(
     private val instance: Instance,
     private val vault: CredentialVault,
+    private val scope: CoroutineScope,
 ) : OrcaClient {
 
-    private val fleet = MutableStateFlow(FleetSnapshot(emptyList(), emptyList(), emptyList()))
+    // Null until the first fold: the snapshot flow must not emit the empty fleet as if it were data.
+    private val fleet = MutableStateFlow<FleetSnapshot?>(null)
+
+    private val connectionState = MutableStateFlow(Connection(ConnectionState.CONNECTING))
+
+    override val connection: StateFlow<Connection> = connectionState
+
+    private var session: Session? = null
 
     override val snapshot: Flow<FleetSnapshot> = callbackFlow {
-        val session = connect()
-        trySend(fleet.value)
-        awaitClose { session.close() }
+        val supervision = launch { supervise() }
+        fleet.collect { folded -> if (folded != null) trySend(folded) }
+        awaitClose {
+            supervision.cancel()
+            session?.close()
+        }
     }
 
     override fun conversation(agentSessionId: String): Flow<ConversationEvent> = failingFlow("the conversation")
@@ -114,9 +136,44 @@ class RemoteOrcaClient(
 
     private fun <T> failingFlow(feature: String): Flow<T> = flow { throw notYet(feature) }
 
+    // The life of the client: connect, stay connected while the stream lives, and reconnect with the
+    // backoff on a transport failure. A fatal rejection ends the loop at FAILED.
+    private suspend fun supervise() {
+        var attempt = 0
+        // While true: the supervision coroutine is cancelled from awaitClose, and delay and the
+        // stream collect raise CancellationException, rethrown below.
+        while (true) {
+            connectionState.value = Connection(ConnectionState.CONNECTING)
+            try {
+                val opened = connectOnce()
+                session = opened
+                attempt = 0
+                connectionState.value = Connection(ConnectionState.CONNECTED)
+                // The fleet stream: every frame is a change signal, and the listings are read again
+                // and folded — the tab payloads themselves belong to R-2's mapping. The receive ends
+                // the loop when the socket dies or the supervision is cancelled.
+                while (true) {
+                    onFleetFrame(opened, opened.frames.receive())
+                }
+            } catch (error: OrcaFatalException) {
+                Log.w(TAG, "the connection to ${instance.endpoint} is fatal: ${error.message}")
+                connectionState.value = Connection(ConnectionState.FAILED, error.message)
+                return
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Throwable) {
+                Log.w(TAG, "the connection to ${instance.endpoint} failed; retrying", error)
+            }
+            val waitMs = backoffMillis(attempt)
+            attempt++
+            connectionState.value = Connection(ConnectionState.RECONNECTING, "retrying in ${waitMs}ms")
+            delay(waitMs)
+        }
+    }
+
     // One connection: the handshake against the pinned host key, the auth with the stored credential,
     // the version check and the capabilities, then the three listings folded into the snapshot.
-    private suspend fun connect(): Session {
+    private suspend fun connectOnce(): Session {
         val frames = Channel<Any>(Channel.UNLIMITED)
         val client = OkHttpClient()
         val webSocket = client.newWebSocket(
@@ -139,34 +196,52 @@ class RemoteOrcaClient(
                 }
             }
         )
-        val session = Session(client, webSocket, frames)
+        val opened = Session(client, webSocket, frames)
         try {
-            session.stream = handshake(webSocket, frames)
-            val status = call(session, "status.get")
+            opened.stream = handshake(webSocket, frames)
+            val status = call(opened, "status.get")
             val version = (status["runtimeProtocolVersion"] as? JsonPrimitive)?.content?.toIntOrNull()
-                ?: throw OrcaRemoteException("the host carried no protocol version in its status")
+                ?: throw OrcaFatalException("the host carried no protocol version in its status")
             if (version !in SUPPORTED_PROTOCOL_VERSIONS) {
-                throw OrcaRemoteException(
+                throw OrcaFatalException(
                     "the Orca host speaks protocol version $version; Dorsal supports $SUPPORTED_PROTOCOL_VERSIONS"
                 )
             }
-            call(session, "runtime.clientCapabilities.update", capabilitiesParams())
-            val repos = call(session, "repo.list")
-            val worktrees = call(session, "worktree.list")
-            val agents = call(session, "agent.list")
-            val projectArray = (repos["repos"] as? JsonArray) ?: JsonArray(emptyList())
-            val worktreeArray = (worktrees["worktrees"] as? JsonArray) ?: JsonArray(emptyList())
-            val agentArray = (agents["agents"] as? JsonArray) ?: JsonArray(emptyList())
-            fleet.value = FleetSnapshot(
-                projects = parseProjects(projectArray, mainBranchesOf(worktreeArray)) { Log.w(TAG, it) },
-                worktrees = parseWorktrees(worktreeArray),
-                agents = parseAgents(agentArray) { Log.w(TAG, it) },
-            )
+            call(opened, "runtime.clientCapabilities.update", capabilitiesParams())
+            foldListings(opened)
         } catch (error: Throwable) {
-            session.close()
+            opened.close()
             throw error
         }
-        return session
+        return opened
+    }
+
+    // The three listings folded into the snapshot: called at connect and after every fleet frame.
+    private suspend fun foldListings(opened: Session) {
+        val repos = call(opened, "repo.list")
+        val worktrees = call(opened, "worktree.list")
+        val agents = call(opened, "agent.list")
+        val projectArray = (repos["repos"] as? JsonArray) ?: JsonArray(emptyList())
+        val worktreeArray = (worktrees["worktrees"] as? JsonArray) ?: JsonArray(emptyList())
+        val agentArray = (agents["agents"] as? JsonArray) ?: JsonArray(emptyList())
+        fleet.value = FleetSnapshot(
+            projects = parseProjects(projectArray, mainBranchesOf(worktreeArray)) { Log.w(TAG, it) },
+            worktrees = parseWorktrees(worktreeArray),
+            agents = parseAgents(agentArray) { Log.w(TAG, it) },
+        )
+    }
+
+    // One frame of the fleet stream: the change signal of a frame, the listings re-read. A frame the
+    // stream cannot open is logged; the host closes at its fifth decrypt failure (docs/PROTOCOL.md).
+    private suspend fun onFleetFrame(opened: Session, frame: Any) {
+        val sealed = when (frame) {
+            is Failure -> throw OrcaRemoteException(frame.message)
+            is String -> Base64.getDecoder().decode(frame)
+            is ByteString -> frame.toByteArray()
+            else -> return
+        }
+        openPayload(opened, sealed) ?: return
+        foldListings(opened)
     }
 
     // The handshake and the auth: hello and ready in clear, the session validated against the pinned
@@ -179,7 +254,7 @@ class RemoteOrcaClient(
         webSocket.send(helloText)
         val ready = parseReady(awaitText(frames)) ?: throw OrcaRemoteException("the host sent no ready frame")
         val handshake = validateHandshake(helloWire, ready, Base64.getDecoder().decode(instance.hostKey))
-            ?: throw OrcaRemoteException("the handshake was rejected: the host key or the context differs")
+            ?: throw OrcaFatalException("the handshake was rejected: the host key or the context differs")
         val cipher = when (ready.selection.cipher) {
             "aes-256-gcm" -> E2EECipher.AES_256_GCM
             else -> E2EECipher.XSALSA20_POLY1305
@@ -200,7 +275,7 @@ class RemoteOrcaClient(
         val authenticated = parseAuthenticated(String(payload, Charsets.UTF_8))
             ?: throw OrcaRemoteException("the host answered no authenticated frame")
         if (!authenticatedMatches(authenticated, keys.transcriptHash)) {
-            throw OrcaRemoteException("the authenticated transcript hash differs from ours")
+            throw OrcaFatalException("the authenticated transcript hash differs from ours")
         }
         return stream
     }
@@ -210,12 +285,13 @@ class RemoteOrcaClient(
         val deviceKey = vault.deviceKey(instance.id)
         if (deviceKey != null) {
             val deviceId = instance.deviceId
-                ?: throw OrcaRemoteException("the instance holds a device key but no device id")
+                ?: throw OrcaFatalException("the instance holds a device key but no device id")
             return authWithDeviceKey(transcriptHash, deviceId, deviceKey)
         }
         return authWithDeviceToken(
             transcriptHash,
-            vault.token(instance.id) ?: throw OrcaRemoteException("the instance holds no credential; pair it again")
+            vault.token(instance.id)
+                ?: throw OrcaFatalException("the instance holds no credential; pair it again")
         )
     }
 
@@ -228,34 +304,34 @@ class RemoteOrcaClient(
     )
 
     // One request on the open connection: the frames that are not its answer are logged, the answer
-    // ends the call.
+    // ends the call. A host error is fatal: it answered, and a retry would answer the same.
     private suspend fun call(
-        session: Session,
+        opened: Session,
         method: String,
         params: JsonObject = JsonObject(emptyMap())
     ): JsonObject {
-        val id = session.correlator.nextRequestId()
-        val frame = session.stream.seal(encodeRequest(id, method, params).toByteArray(), E2EEPayloadKind.TEXT)
-        if (!session.webSocket.send(Base64.getEncoder().encodeToString(frame))) {
+        val id = opened.correlator.nextRequestId()
+        val frame = opened.stream.seal(encodeRequest(id, method, params).toByteArray(), E2EEPayloadKind.TEXT)
+        if (!opened.webSocket.send(Base64.getEncoder().encodeToString(frame))) {
             throw OrcaRemoteException("the websocket refused the $method frame")
         }
         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(CALL_TIMEOUT_SECONDS)
         while (System.nanoTime() < deadline) {
             val frame = try {
-                withTimeout(POLL_MS) { session.frames.receive() }
+                withTimeout(POLL_MS) { opened.frames.receive() }
             } catch (error: TimeoutCancellationException) {
                 continue
             }
             val text = when (frame) {
                 is Failure -> throw OrcaRemoteException(frame.message)
-                is String -> openPayload(session, Base64.getDecoder().decode(frame))
-                is ByteString -> openPayload(session, frame.toByteArray())
+                is String -> openPayload(opened, Base64.getDecoder().decode(frame))
+                is ByteString -> openPayload(opened, frame.toByteArray())
                 else -> continue
             } ?: continue
             val response = parseResponse(text) ?: continue
             if (response.id == id) {
                 if (!response.ok) {
-                    throw OrcaRemoteException("$method failed: ${response.error?.code} ${response.error?.message}")
+                    throw OrcaFatalException("$method failed: ${response.error?.code} ${response.error?.message}")
                 }
                 return response.result ?: JsonObject(emptyMap())
             }
@@ -267,9 +343,9 @@ class RemoteOrcaClient(
     // A sealed frame as its payload text: the text kind travels as base64 in a text message and the
     // binary kind as a raw message (docs/PROTOCOL.md section 8); a frame that will not open is
     // logged, the host closing at its fifth one.
-    private fun openPayload(session: Session, sealed: ByteArray): String? {
-        val payload = session.stream.open(sealed, E2EEPayloadKind.TEXT)
-            ?: session.stream.open(sealed, E2EEPayloadKind.BINARY)
+    private fun openPayload(opened: Session, sealed: ByteArray): String? {
+        val payload = opened.stream.open(sealed, E2EEPayloadKind.TEXT)
+            ?: opened.stream.open(sealed, E2EEPayloadKind.BINARY)
             ?: run {
                 Log.w(TAG, "a frame did not open; the host closes at its fifth decrypt failure")
                 return null
@@ -312,3 +388,10 @@ class RemoteOrcaClient(
         const val LAUNCH_CAPABILITY = "agent.launch.v2"
     }
 }
+
+private const val BACKOFF_START_MS = 500L
+private const val BACKOFF_CAP_MS = 60_000L
+
+// The backoff Orca's app uses (docs/PROTOCOL.md section 6): from 500ms, doubled, capped at 60s.
+internal fun backoffMillis(attempt: Int): Long =
+    minOf(BACKOFF_CAP_MS, BACKOFF_START_MS shl attempt.coerceIn(0, 7))
