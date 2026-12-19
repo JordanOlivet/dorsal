@@ -4,12 +4,17 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import io.lakio.dorsal.AppContainer
+import io.lakio.dorsal.ui.dashboard.DashboardScreen
+import io.lakio.dorsal.ui.dashboard.DashboardViewModel
 import io.lakio.dorsal.ui.navigation.DorsalDestinations
 import io.lakio.dorsal.ui.theme.DorsalTheme
 import io.lakio.dorsal.ui.welcome.WelcomeScreen
@@ -39,7 +44,17 @@ fun DorsalApp(container: AppContainer) {
                     },
                 )
             }
-            composable(DorsalDestinations.DASHBOARD) { PlaceholderScreen("Dashboard") }
+            composable(DorsalDestinations.DASHBOARD) {
+                val dashboard: DashboardViewModel = viewModel(factory = DashboardViewModel.factory(container.fleet))
+                val state by dashboard.state.collectAsState()
+                DashboardScreen(
+                    state = state,
+                    onToggleStateGroup = dashboard::toggleStateGroup,
+                    onSetProject = dashboard::setProject,
+                    onOpenProject = { projectId -> navController.navigate(DorsalDestinations.project(projectId)) },
+                    onOpenAgent = { sessionId -> navController.navigate(DorsalDestinations.conversation(sessionId)) },
+                )
+            }
             composable(DorsalDestinations.PROJECT) { PlaceholderScreen("Project") }
             composable(DorsalDestinations.CONVERSATION) { PlaceholderScreen("Conversation") }
             composable(DorsalDestinations.APPROVALS) { PlaceholderScreen("Approvals") }
