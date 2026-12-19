@@ -15,19 +15,24 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.rememberDrawerState
+import androidx.compose.material3.DrawerValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,21 +42,27 @@ import androidx.compose.ui.unit.dp
 import io.lakio.dorsal.domain.Agent
 import io.lakio.dorsal.domain.AgentState
 import io.lakio.dorsal.domain.FleetCounters
+import io.lakio.dorsal.ui.drawer.DrawerPanel
+import io.lakio.dorsal.ui.drawer.DrawerState
+import kotlinx.coroutines.launch
 
 // The dashboard (docs/SPEC.md, screen 2): the global counters on top, the filters, then every agent
 // of every project in collapsible sections. A state is never told by colour alone: every badge
-// carries its label.
+// carries its label. The drawer of the conversations (screen 4) rides the same screen.
 
 private val RUNNING_GROUP = setOf(AgentState.RUNNING)
 private val NEEDS_YOU_GROUP = setOf(AgentState.NEEDS_APPROVAL, AgentState.NEEDS_REPLY)
 private val DONE_GROUP = setOf(AgentState.DONE)
 private val ERROR_GROUP = setOf(AgentState.ERROR)
 
-/** The dashboard screen; the project selector rides its own sheet, opened from the top bar. */
+/** The dashboard screen; the project selector rides its own sheet and the conversations their
+ * drawer, both opened from the top bar. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DashboardScreen(
     state: DashboardState,
+    drawer: DrawerState,
+    onQueryChange: (String) -> Unit,
     onToggleStateGroup: (Set<AgentState>) -> Unit,
     onSetProject: (String?) -> Unit,
     onOpenProject: (String) -> Unit,
@@ -59,61 +70,73 @@ fun DashboardScreen(
 ) {
     var showSelector by remember { mutableStateOf(false) }
     val collapsed = remember { mutableStateOf(emptySet<String>()) }
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text(text = "Dorsal") },
-                actions = {
-                    IconButton(onClick = { showSelector = true }) {
-                        Icon(imageVector = Icons.AutoMirrored.Filled.List, contentDescription = "Choose the project")
-                    }
-                },
-            )
+    val drawerState = rememberDrawerState(DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        drawerContent = {
+            DrawerPanel(state = drawer, onQueryChange = onQueryChange, onOpenAgent = onOpenAgent)
         },
-    ) { padding ->
-        Column(modifier = Modifier.fillMaxSize().padding(padding)) {
-            CounterRow(state.counters)
-            FilterRow(state.filter.states, onToggleStateGroup)
-            if (state.sections.isEmpty()) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text(text = "No agents match the filter.")
-                }
-            } else {
-                LazyColumn(modifier = Modifier.fillMaxSize()) {
-                    state.sections.forEach { section ->
-                        val expanded = section.project.id !in collapsed.value
-                        item(key = section.project.id) {
-                            SectionHeader(
-                                project = section.project,
-                                expanded = expanded,
-                                onToggle = {
-                                    collapsed.value = if (expanded) {
-                                        collapsed.value + section.project.id
-                                    } else {
-                                        collapsed.value - section.project.id
-                                    }
-                                },
-                            )
+    ) {
+        Scaffold(
+            topBar = {
+                TopAppBar(
+                    title = { Text(text = "Dorsal") },
+                    actions = {
+                        IconButton(onClick = { scope.launch { drawerState.open() } }) {
+                            Icon(imageVector = Icons.Filled.Search, contentDescription = "Open the conversations")
                         }
-                        if (expanded) {
-                            items(section.agents, key = { it.sessionId }) { agent ->
-                                AgentRow(agent = agent, onClick = { onOpenAgent(agent.sessionId) })
+                        IconButton(onClick = { showSelector = true }) {
+                            Icon(imageVector = Icons.AutoMirrored.Filled.List, contentDescription = "Choose the project")
+                        }
+                    },
+                )
+            },
+        ) { padding ->
+            Column(modifier = Modifier.fillMaxSize().padding(padding)) {
+                CounterRow(state.counters)
+                FilterRow(state.filter.states, onToggleStateGroup)
+                if (state.sections.isEmpty()) {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text(text = "No agents match the filter.")
+                    }
+                } else {
+                    LazyColumn(modifier = Modifier.fillMaxSize()) {
+                        state.sections.forEach { section ->
+                            val expanded = section.project.id !in collapsed.value
+                            item(key = section.project.id) {
+                                SectionHeader(
+                                    project = section.project,
+                                    expanded = expanded,
+                                    onToggle = {
+                                        collapsed.value = if (expanded) {
+                                            collapsed.value + section.project.id
+                                        } else {
+                                            collapsed.value - section.project.id
+                                        }
+                                    },
+                                )
+                            }
+                            if (expanded) {
+                                items(section.agents, key = { it.sessionId }) { agent ->
+                                    AgentRow(agent = agent, onClick = { onOpenAgent(agent.sessionId) })
+                                }
                             }
                         }
                     }
                 }
             }
         }
-    }
-    if (showSelector) {
-        ModalBottomSheet(onDismissRequest = { showSelector = false }) {
-            ProjectSelectorSheet(
-                state = state,
-                onSelectProject = { projectId ->
-                    onSetProject(projectId)
-                    showSelector = false
-                },
-            )
+        if (showSelector) {
+            ModalBottomSheet(onDismissRequest = { showSelector = false }) {
+                ProjectSelectorSheet(
+                    state = state,
+                    onSelectProject = { projectId ->
+                        onSetProject(projectId)
+                        showSelector = false
+                    },
+                )
+            }
         }
     }
 }
