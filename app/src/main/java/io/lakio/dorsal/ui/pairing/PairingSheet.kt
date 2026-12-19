@@ -1,8 +1,12 @@
 package io.lakio.dorsal.ui.pairing
 
+import android.util.Log
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -43,8 +47,14 @@ fun PairingSheet(
         }
         val outcome = onPair(trimmed)
         when (outcome) {
-            is PairOutcome.Paired -> onPaired()
-            is PairOutcome.NotPaired -> error = outcome.reason
+            is PairOutcome.Paired -> {
+                Log.i(TAG, "the link paired; the sheet closes")
+                onPaired()
+            }
+            is PairOutcome.NotPaired -> {
+                Log.i(TAG, "the link did not pair: ${outcome.reason}")
+                error = outcome.reason
+            }
         }
     }
 
@@ -53,7 +63,11 @@ fun PairingSheet(
         title = { Text(text = "Pair with Orca") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                QrScan(onCode = ::submit, modifier = Modifier.fillMaxWidth())
+                // A bounded view: QrScan fills its box, and an unbounded one would eat the whole
+                // column and clip the link field and the error below it (R-1.6 device run).
+                Box(modifier = Modifier.fillMaxWidth().height(280.dp)) {
+                    QrScan(onCode = ::submit, modifier = Modifier.fillMaxSize())
+                }
                 OutlinedTextField(
                     value = link,
                     onValueChange = { link = it; error = null },
@@ -81,3 +95,5 @@ fun PairingSheet(
         },
     )
 }
+
+private const val TAG = "PairingSheet"

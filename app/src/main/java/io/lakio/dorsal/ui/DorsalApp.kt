@@ -257,6 +257,7 @@ fun DorsalApp(
             PairingSheet(
                 onPair = container.pairing::pair,
                 onPaired = {
+                    Log.i(TAG, "onPaired: the sheet closes and the dashboard opens")
                     showPairing = false
                     navController.navigate(DorsalDestinations.DASHBOARD) {
                         popUpTo(DorsalDestinations.WELCOME) { inclusive = true }
