@@ -14,6 +14,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
@@ -131,6 +132,85 @@ class RemoteOrcaClientTest {
             collected.cancel()
         } finally {
             scope.cancel()
+        }
+    }
+
+    @Test
+    fun `the fleet subscription drives the fold`() {
+        val streams = mapOf(
+            "session.tabs.subscribeAll" to listOf(
+                JsonObject(mapOf("type" to JsonPrimitive("census"), "tabs" to JsonArray(emptyList()))),
+                JsonObject(mapOf("type" to JsonPrimitive("updated"), "tabId" to JsonPrimitive("tab-1"))),
+                JsonObject(mapOf("type" to JsonPrimitive("updated"), "tabId" to JsonPrimitive("tab-2"))),
+            )
+        )
+        val server = FakeOrcaServer(generateX25519KeyPair(), loadRecordings(), streams)
+        val url = server.start(connections = 1)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val vault = FakeCredentialVault()
+        vault.putToken(INSTANCE_ID, "integration-test-token")
+        val client = RemoteOrcaClient(
+            Instance(INSTANCE_ID, "Desk", url, server.desktopPublicKeyB64, null, null),
+            vault,
+            scope
+        )
+        try {
+            val snapshot = runBlocking { withTimeout(TIMEOUT_MS) { client.snapshot.first() } }
+            assertTrue("the snapshot carried no project", snapshot.projects.isNotEmpty())
+            // Every frame of the subscription re-reads the listings: the initial fold plus one per
+            // signal, so the count passes the initial fold alone once the subscription exists.
+            runBlocking {
+                withTimeout(TIMEOUT_MS) {
+                    while (server.requestCount("repo.list") < 3) {
+                        kotlinx.coroutines.delay(50)
+                    }
+                }
+            }
+        } finally {
+            scope.cancel()
+            server.stop()
+        }
+    }
+
+    @Test
+    fun `the tabs subscription is replayed after a reconnect`() {
+        val streams = mapOf(
+            "session.tabs.subscribeAll" to listOf(
+                JsonObject(mapOf("type" to JsonPrimitive("census"), "tabs" to JsonArray(emptyList())))
+            )
+        )
+        val server = FakeOrcaServer(generateX25519KeyPair(), loadRecordings(), streams)
+        val url = server.start(connections = 2)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val vault = FakeCredentialVault()
+        vault.putToken(INSTANCE_ID, "integration-test-token")
+        val client = RemoteOrcaClient(
+            Instance(INSTANCE_ID, "Desk", url, server.desktopPublicKeyB64, null, null),
+            vault,
+            scope
+        )
+        try {
+            val collected = scope.launch { client.snapshot.collect {} }
+            runBlocking {
+                withTimeout(TIMEOUT_MS) { client.connection.first { it.state == ConnectionState.CONNECTED } }
+                withTimeout(TIMEOUT_MS) {
+                    while (server.requestCount("session.tabs.subscribeAll") < 1) {
+                        kotlinx.coroutines.delay(50)
+                    }
+                }
+                server.dropConnections()
+                withTimeout(TIMEOUT_MS) { client.connection.first { it.state == ConnectionState.RECONNECTING } }
+                withTimeout(TIMEOUT_MS) { client.connection.first { it.state == ConnectionState.CONNECTED } }
+                withTimeout(TIMEOUT_MS) {
+                    while (server.requestCount("session.tabs.subscribeAll") < 2) {
+                        kotlinx.coroutines.delay(50)
+                    }
+                }
+            }
+            collected.cancel()
+        } finally {
+            scope.cancel()
+            server.stop()
         }
     }
 
