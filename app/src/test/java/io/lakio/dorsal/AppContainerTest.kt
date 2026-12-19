@@ -8,6 +8,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -63,6 +64,20 @@ class AppContainerTest {
                     assertTrue("the gone instance should fall back to the demo", container.orcaClient.first { it is DemoOrcaClient } is DemoOrcaClient)
                 }
             }
+        } finally {
+            container.scope.cancel()
+        }
+    }
+
+    @Test
+    fun `the cache file of an endpoint-named instance stays under the files dir`() {
+        val container = AppContainer(temp.root, FakeCredentialVault())
+        try {
+            // An instance paired without a device id stands by its endpoint: slashes and colons
+            // would carve the path into folders that do not exist.
+            val file = container.cacheFileFor("ws://100.64.0.5:6768")
+            assertEquals(temp.root, file.parentFile)
+            assertEquals("snapshot-ws___100.64.0.5_6768.json", file.name)
         } finally {
             container.scope.cancel()
         }

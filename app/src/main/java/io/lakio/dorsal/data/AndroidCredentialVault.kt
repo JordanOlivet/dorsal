@@ -28,9 +28,10 @@ class AndroidCredentialVault(private val file: File, private val scope: Coroutin
 
     private val mutable = MutableStateFlow(load())
 
-    override fun putToken(instanceId: String, token: String) {
-        val sealed = seal(instanceId, token.toByteArray(Charsets.UTF_8)) ?: return
+    override fun putToken(instanceId: String, token: String): Boolean {
+        val sealed = seal(instanceId, token.toByteArray(Charsets.UTF_8)) ?: return false
         put(instanceId) { it.copy(tokenB64 = sealed) }
+        return true
     }
 
     override fun token(instanceId: String): String? =
@@ -69,7 +70,13 @@ class AndroidCredentialVault(private val file: File, private val scope: Coroutin
             Log.w(TAG, "the sealed credential of $instanceId could not be read", it)
             return null
         }
-        val opened = decryptSecret(vaultKey, blob)
+        // The Keystore key reads through the same wall as the seal: a vault that cannot reach it
+        // answers no credential, never an exception the connection loop would retry forever.
+        val key = runCatching { vaultKey }.getOrElse {
+            Log.w(TAG, "the vault key of $instanceId could not be read", it)
+            return null
+        }
+        val opened = decryptSecret(key, blob)
         if (opened == null) Log.w(TAG, "the credential of $instanceId could not be opened")
         return opened
     }

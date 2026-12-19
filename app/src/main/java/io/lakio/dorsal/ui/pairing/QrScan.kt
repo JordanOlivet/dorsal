@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,6 +46,20 @@ fun QrScan(onCode: (String) -> Unit, modifier: Modifier = Modifier) {
     val lifecycleOwner = LocalLifecycleOwner.current
     var granted by remember { mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) }
     var fired by remember { mutableStateOf(false) }
+    var cameraProvider by remember { mutableStateOf<ProcessCameraProvider?>(null) }
+    // The analysis decodes on its own thread, never the main one: a QR frame on the main executor
+    // janks the sheet. The executor and the camera both end when the sheet leaves the composition.
+    val analysisExecutor = remember {
+        java.util.concurrent.Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "qr-analysis").apply { isDaemon = true }
+        }
+    }
+    DisposableEffect(analysisExecutor, cameraProvider) {
+        onDispose {
+            cameraProvider?.unbindAll()
+            analysisExecutor.shutdown()
+        }
+    }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
         granted = allowed
     }
@@ -64,6 +79,7 @@ fun QrScan(onCode: (String) -> Unit, modifier: Modifier = Modifier) {
                             {
                                 runCatching {
                                     val provider = providerFuture.get()
+                                    cameraProvider = provider
                                     val preview = Preview.Builder().build().also {
                                         it.setSurfaceProvider(surfaceProvider)
                                     }
@@ -71,7 +87,7 @@ fun QrScan(onCode: (String) -> Unit, modifier: Modifier = Modifier) {
                                         .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                                         .build()
                                         .also {
-                                            it.setAnalyzer(ContextCompat.getMainExecutor(ctx)) { proxy ->
+                                            it.setAnalyzer(analysisExecutor) { proxy ->
                                                 analyze(proxy) { text ->
                                                     if (!fired) {
                                                         fired = true

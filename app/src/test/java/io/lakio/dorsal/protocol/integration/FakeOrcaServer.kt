@@ -48,7 +48,10 @@ class FakeOrcaServer(
     // its id, the first at once and the rest after it, as the live host streams a census then the
     // updates. Hand-written shapes (the D.7 decision): the client re-reads the listings on any of
     // them, so the frames' contents carry no weight beyond their arrival.
-    private val streams: Map<String, List<JsonObject>> = emptyMap()
+    private val streams: Map<String, List<JsonObject>> = emptyMap(),
+    // The silent host of the timeout tests: it takes the websocket and never answers the hello, so
+    // the client's handshake waits its timeout instead of meeting a ready frame.
+    private val silentHello: Boolean = false
 ) {
     private val server = MockWebServer()
     private val json = Json { ignoreUnknownKeys = true }
@@ -116,6 +119,7 @@ class FakeOrcaServer(
         }
 
         private fun handleHello(webSocket: WebSocket, text: String) {
+            if (silentHello) return
             val hello = parseHello(text)
             if (hello == null) {
                 webSocket.close(4001, "Invalid handshake")

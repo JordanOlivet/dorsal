@@ -60,6 +60,7 @@ class Subscription internal constructor(
     internal val params: JsonObject,
     internal val sink: Channel<String>,
 ) {
+    @Volatile
     internal var active: Boolean = true
 
     /** The frames as they arrive. */
@@ -78,11 +79,16 @@ class RemoteConnection(
     private val instance: Instance,
     private val vault: CredentialVault,
     private val scope: CoroutineScope,
+    // The handshake's patience: the production value, injectable so a test can watch a silent host
+    // time out without waiting the fifteen seconds.
+    private val handshakeTimeoutMs: Long = HANDSHAKE_TIMEOUT_MS,
 ) {
     // The frames of the fleet subscription: the client re-reads the listings on every one of them.
     val fleetSignals: Channel<String> = Channel(Channel.UNLIMITED)
 
-    private val subscriptions = mutableListOf<Subscription>()
+    // The replay set: the collector thread adds to it while the supervision thread reads it, so it
+    // takes the concurrent list, and a subscription's active flag is read across the two threads.
+    private val subscriptions = java.util.concurrent.CopyOnWriteArrayList<Subscription>()
     private val subscriptionById = ConcurrentHashMap<String, Subscription>()
     private val pending = ConcurrentHashMap<String, CompletableDeferred<RpcResponse>>()
 
@@ -156,6 +162,10 @@ class RemoteConnection(
                 Log.w(TAG, "the connection to ${instance.endpoint} is fatal: ${error.message}")
                 onFatal(error.message ?: "the connection failed")
                 return
+            } catch (error: TimeoutCancellationException) {
+                // A host that accepted and never answered is a transport stall, not a rejection:
+                // the timeout cancels its own scope, and the loop retries it as any failure.
+                Log.w(TAG, "the connection to ${instance.endpoint} timed out; retrying", error)
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Throwable) {
@@ -213,11 +223,19 @@ class RemoteConnection(
         val helloWire = parseHello(helloText) ?: throw OrcaRemoteException("the built hello does not parse")
         webSocket.send(helloText)
         val ready = parseReady(awaitText(frames)) ?: throw OrcaRemoteException("the host sent no ready frame")
-        val handshake = validateHandshake(helloWire, ready, Base64.getDecoder().decode(instance.hostKey))
+        // A host key that will not decode is the instance's own corruption: no retry reads it anew.
+        val hostKey = runCatching { Base64.getDecoder().decode(instance.hostKey) }.getOrNull()
+            ?: throw OrcaFatalException("the instance's host key is not readable base64; pair it again")
+        val handshake = validateHandshake(helloWire, ready, hostKey)
             ?: throw OrcaFatalException("the handshake was rejected: the host key or the context differs")
         val cipher = when (ready.selection.cipher) {
+            // The host selected nothing: its default, unselected on the wire (docs/PROTOCOL.md section 3).
+            null -> E2EECipher.XSALSA20_POLY1305
             "aes-256-gcm" -> E2EECipher.AES_256_GCM
-            else -> E2EECipher.XSALSA20_POLY1305
+            "xsalsa20-poly1305" -> E2EECipher.XSALSA20_POLY1305
+            else -> throw OrcaFatalException(
+                "the host selected cipher '${ready.selection.cipher}'; Dorsal supports aes-256-gcm and xsalsa20-poly1305"
+            )
         }
         val keys = deriveSessionKeys(
             boxBeforeSharedSecret(keyPair.secretKey, handshake.desktopPublicKey),
@@ -293,7 +311,11 @@ class RemoteConnection(
                     is ByteString -> openPayload(session, frame.toByteArray())
                     else -> continue
                 } ?: continue
-                val response = parseResponse(text) ?: continue
+                val response = parseResponse(text)
+                if (response == null) {
+                    Log.w(TAG, "a frame did not parse as an RPC response")
+                    continue
+                }
                 val waiter = pending.remove(response.id)
                 if (waiter != null) {
                     waiter.complete(response)
@@ -378,7 +400,7 @@ class RemoteConnection(
     }
 
     private suspend fun awaitText(frames: Channel<Any>): String {
-        val frame = withTimeout(HANDSHAKE_TIMEOUT_MS) { frames.receive() }
+        val frame = withTimeout(handshakeTimeoutMs) { frames.receive() }
         return when (frame) {
             is String -> frame
             is Failure -> throw OrcaRemoteException(frame.message)

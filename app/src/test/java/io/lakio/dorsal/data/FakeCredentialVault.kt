@@ -7,8 +7,13 @@ class FakeCredentialVault : CredentialVault {
     private val tokens = mutableMapOf<String, String>()
     private val deviceKeys = mutableMapOf<String, ByteArray>()
 
-    override fun putToken(instanceId: String, token: String) {
+    /** The tests turn it to watch a pairing whose vault refuses to seal. */
+    var sealFails = false
+
+    override fun putToken(instanceId: String, token: String): Boolean {
+        if (sealFails) return false
         tokens[instanceId] = token
+        return true
     }
 
     override fun token(instanceId: String): String? = tokens[instanceId]

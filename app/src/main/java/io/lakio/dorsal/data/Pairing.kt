@@ -35,7 +35,11 @@ class Pairing(
             deviceId = code.pairedDeviceId,
             lastSeen = null,
         )
-        vault.putToken(instance.id, code.deviceToken)
+        // A token that will not seal leaves nothing behind: pairing on a vault that refused is a
+        // paired instance that can never authenticate.
+        if (!vault.putToken(instance.id, code.deviceToken)) {
+            return PairOutcome.NotPaired("the vault refused to seal the token; the instance stands unpaired")
+        }
         instances.upsert(instance)
         settings.update { it.copy(activeSource = instance.id, demoAccepted = true) }
         return PairOutcome.Paired(instance)
