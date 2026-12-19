@@ -78,7 +78,10 @@ data class E2EEAuthenticatedWire(
 
 private val STRICT_JSON = Json { ignoreUnknownKeys = false }
 private val RELAY_HOST_ID_PATTERN = Regex("^[A-Za-z0-9_-]{16}$")
-private const val DEVICE_PROOF_PREFIX = "orca-device-proof/v1\u0000auth\u0000"
+// `orca-device-proof/v1 \0 purpose \0 transcriptHash`: one connection, one purpose (auth or
+// register), from Orca's device-key-proof.ts at b57af16.
+private fun deviceProofPrefix(purpose: String): ByteArray =
+    "orca-device-proof/v1\u0000$purpose\u0000".toByteArray(Charsets.UTF_8)
 
 fun parseHello(text: String): E2EEHelloWire? =
     runCatching { STRICT_JSON.decodeFromString<E2EEHelloWire>(text) }.getOrNull()
@@ -198,23 +201,28 @@ fun authWithDeviceKey(transcriptHash: ByteArray, deviceId: String, deviceSecretK
             v = E2EE_VERSION,
             transcriptHashB64 = Base64.getEncoder().encodeToString(transcriptHash),
             deviceId = deviceId,
-            deviceProofB64 = Base64.getEncoder().encodeToString(deviceProof(transcriptHash, deviceSecretKey))
+            deviceProofB64 = Base64.getEncoder().encodeToString(deviceProof(transcriptHash, deviceSecretKey, "auth"))
         )
     )
 
-fun deviceProof(transcriptHash: ByteArray, deviceSecretKey: ByteArray): ByteArray {
+fun deviceProof(transcriptHash: ByteArray, deviceSecretKey: ByteArray, purpose: String): ByteArray {
     val signer = Ed25519Signer()
     signer.init(true, Ed25519PrivateKeyParameters(deviceSecretKey))
-    val prefix = DEVICE_PROOF_PREFIX.toByteArray(Charsets.UTF_8)
+    val prefix = deviceProofPrefix(purpose)
     signer.update(prefix, 0, prefix.size)
     signer.update(transcriptHash, 0, transcriptHash.size)
     return signer.generateSignature()
 }
 
-fun verifyDeviceProof(transcriptHash: ByteArray, devicePublicKey: ByteArray, proof: ByteArray): Boolean {
+fun verifyDeviceProof(
+    transcriptHash: ByteArray,
+    devicePublicKey: ByteArray,
+    proof: ByteArray,
+    purpose: String
+): Boolean {
     val signer = Ed25519Signer()
     signer.init(false, Ed25519PublicKeyParameters(devicePublicKey))
-    val prefix = DEVICE_PROOF_PREFIX.toByteArray(Charsets.UTF_8)
+    val prefix = deviceProofPrefix(purpose)
     signer.update(prefix, 0, prefix.size)
     signer.update(transcriptHash, 0, transcriptHash.size)
     return signer.verifySignature(proof)
