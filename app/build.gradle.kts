@@ -51,6 +51,8 @@ dependencies {
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
     implementation(libs.compose.material3)
+    // The icon set the screens draw from (material3 no longer brings it transitively).
+    implementation(libs.compose.material.icons.core)
     // The Orca remote protocol stack (ADR-004): the WebSocket transport, the JSON envelopes,
     // the cryptography the E2EE v2 handshake needs (R-1.7).
     implementation(libs.okhttp)
