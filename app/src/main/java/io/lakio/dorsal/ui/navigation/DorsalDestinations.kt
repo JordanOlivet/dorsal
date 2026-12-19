@@ -18,4 +18,6 @@ object DorsalDestinations {
     fun project(projectId: String): String = "project/$projectId"
 
     fun conversation(sessionId: String): String = "conversation/$sessionId"
+
+    fun changes(worktreeId: String): String = "changes/$worktreeId"
 }

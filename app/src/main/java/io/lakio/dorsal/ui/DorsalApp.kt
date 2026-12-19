@@ -13,6 +13,8 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import io.lakio.dorsal.AppContainer
+import io.lakio.dorsal.ui.conversation.ConversationScreen
+import io.lakio.dorsal.ui.conversation.ConversationViewModel
 import io.lakio.dorsal.ui.dashboard.DashboardScreen
 import io.lakio.dorsal.ui.drawer.DrawerViewModel
 import io.lakio.dorsal.ui.dashboard.DashboardViewModel
@@ -61,7 +63,22 @@ fun DorsalApp(container: AppContainer) {
                 )
             }
             composable(DorsalDestinations.PROJECT) { PlaceholderScreen("Project") }
-            composable(DorsalDestinations.CONVERSATION) { PlaceholderScreen("Conversation") }
+            composable(DorsalDestinations.CONVERSATION) { entry ->
+                val sessionId = entry.arguments?.getString("sessionId").orEmpty()
+                val conversation: ConversationViewModel =
+                    viewModel(factory = ConversationViewModel.factory(container.fleet, sessionId))
+                val state by conversation.state.collectAsState()
+                ConversationScreen(
+                    state = state,
+                    onSend = conversation::send,
+                    onInterrupt = conversation::interrupt,
+                    onRestart = conversation::restart,
+                    onRespondApproval = { itemId, intent -> conversation.respondToApproval(itemId, intent) },
+                    onRespondQuestion = { itemId, answer -> conversation.respondToQuestion(itemId, answer) },
+                    onOpenChanges = { worktreeId -> navController.navigate(DorsalDestinations.changes(worktreeId)) },
+                    onBack = { navController.popBackStack() },
+                )
+            }
             composable(DorsalDestinations.APPROVALS) { PlaceholderScreen("Approvals") }
             composable(DorsalDestinations.NEW_AGENT) { PlaceholderScreen("New agent") }
             composable(DorsalDestinations.CHANGES) { PlaceholderScreen("Changes") }
