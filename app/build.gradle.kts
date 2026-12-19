@@ -56,6 +56,9 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.bouncycastle)
+    // The domain's reactive state and the demo's simulated streaming (ADR-004): `Flow`, `StateFlow`
+    // and `delay`. Compose brings it transitively; declared so the import is not invisible.
+    implementation(libs.kotlinx.coroutines.core)
 
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)
@@ -67,6 +70,9 @@ dependencies {
     // The integration level (ADR-007): an in-process fake Orca server replays the recorded
     // exchanges to the protocol stack in CI, with no device and no live Orca.
     testImplementation(libs.mockwebserver)
+    // The demo's streaming is tested on virtual time: `runTest` skips its `delay`, so a test
+    // asserts the token-by-token emission without waiting for it (R-1.3, decision D.2).
+    testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(platform(libs.compose.bom))
     testImplementation(libs.compose.ui.test.junit4)
     debugImplementation(libs.compose.ui.test.manifest)
