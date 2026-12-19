@@ -58,6 +58,33 @@ class FleetRepositoryTest {
         assertEquals("a1" to "hello", client.sent)
     }
 
+    @Test
+    fun `the switch of the source folds the new client's snapshot and writes`() = runTest {
+        val first = FakeOrcaClient()
+        val second = FakeOrcaClient()
+        val source = MutableStateFlow<OrcaClient>(first)
+        val repository = FleetRepository(source, backgroundScope)
+        runCurrent()
+
+        first.fleet.value = fleetOf("p1", "First")
+        runCurrent()
+        assertEquals("First", repository.snapshot.value.projects.single().name)
+
+        source.value = second
+        second.fleet.value = fleetOf("p2", "Second")
+        runCurrent()
+        assertEquals("Second", repository.snapshot.value.projects.single().name)
+
+        repository.send("a2", "hello")
+        assertEquals("a2" to "hello", second.sent)
+    }
+
+    private fun fleetOf(projectId: String, name: String) = FleetSnapshot(
+        projects = listOf(Project(projectId, name, null, "main", "#737373", null, false, false)),
+        worktrees = emptyList(),
+        agents = emptyList(),
+    )
+
     /** The client the repository is wired to: a snapshot the test sets, and the calls it records. */
     private class FakeOrcaClient : OrcaClient {
         val fleet = MutableStateFlow(FleetSnapshot(emptyList(), emptyList(), emptyList()))
