@@ -44,7 +44,10 @@ class SettingsStore(private val file: File) {
 
     fun update(transform: (AppSettings) -> AppSettings) {
         val updated = transform(mutable.value)
-        file.writeText(json.encodeToString(AppSettings.serializer(), updated))
+        // A write that fails is logged, not swallowed: the change stands in memory until the relaunch,
+        // and the log says so instead of leaving the loss silent.
+        runCatching { file.writeText(json.encodeToString(AppSettings.serializer(), updated)) }
+            .onFailure { Log.w(TAG, "the settings could not be written; the change lives until the relaunch", it) }
         mutable.value = updated
     }
 
