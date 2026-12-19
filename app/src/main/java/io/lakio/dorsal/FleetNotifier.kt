@@ -29,9 +29,10 @@ sealed interface NotificationTap {
 /**
  * Posts the notifications of docs/SPEC.md "Notifications": one group per project with a summary, the
  * per-project switch honoured, the tap opening the agent's conversation. The watcher anchors its
- * baseline at the first real snapshot and re-anchors when the settings move the source, so a launch
- * or a switch never fires the fleet it loads; the changes themselves come from [FleetEvents], pure.
- * The platform's Notification API carries it — minSdk 26, so channels and groups need no library.
+ * baseline at the first live snapshot — the cache stands in stale, skipped — and re-anchors when
+ * the client that produced the snapshot changes, so a launch or a switch never fires the fleet it
+ * loads; the changes themselves come from [FleetEvents], pure. The platform's Notification API
+ * carries it — minSdk 26, so channels and groups need no library.
  */
 class FleetNotifier(
     private val context: Context,
