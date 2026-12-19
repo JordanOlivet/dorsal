@@ -179,9 +179,12 @@ private fun directionValue(direction: E2EEDirection): Int =
 
 private fun payloadKindValue(kind: E2EEPayloadKind): Int = if (kind == E2EEPayloadKind.TEXT) 0 else 1
 
+// The counter is big-endian here as in Orca's writeUint64 (mobile-e2ee-v2-framing.ts): the least
+// significant byte lands at the highest offset. Counter 0 writes the same bytes under either
+// endianness, so a live host only rejects the mistake from the second frame on.
 private fun writeUint64(target: ByteArray, offset: Int, value: Long) {
-    for (index in 7 downTo 0) {
-        target[offset + index] = (value ushr (8 * index)).toByte()
+    for (index in 0..7) {
+        target[offset + 7 - index] = (value ushr (8 * index)).toByte()
     }
 }
 

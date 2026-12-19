@@ -132,6 +132,66 @@ class FramingTest {
         }
     }
 
+    private data class FrameVector(val cipher: E2EECipher, val counter: Long, val frameHex: String)
+
+    // Frame-level vectors from Orca's own framing module (mobile-e2ee-v2-framing.ts at b57af163,
+    // identical at v1.4.313) with Orca's node GCM primitives, generated 2026-12-19: the fixed
+    // key and session id of this class, the payload "e2ee-auth", mobile-to-desktop text frames.
+    // The counter is a uint64 big-endian in the IV, the nonce and the AAD header; at counter 0
+    // every endianness writes zeros, so only these counters pin the layout. They cross byte
+    // boundaries (1, 255, 256, 65535) to catch a half-swapped counter too.
+    @Test
+    fun `the frames match Orca's vectors at every counter`() {
+        val vectors = listOf(
+            FrameVector(E2EECipher.XSALSA20_POLY1305, 0,
+                "0808080808080808080808080200000000000000000000005cad72a7586d2ad6ec3e02ef17fe0d0b" +
+                    "b622f598ce340e5fa236bdf9710f0b18a10a48c820025881e8bffef2de58f5dfac36e4425a79acee615b" +
+                    "435cbf057226ee264e"),
+            FrameVector(E2EECipher.XSALSA20_POLY1305, 1,
+                "08080808080808080808080802000000000000000000000109d6630af62063e18a4f3cfcf65474f0bc0f4b0794" +
+                    "fd8289faec9a9a0b781c6ba817def256d927138ef75063837ab63915131c0f512ff54bc7f6472e5607936" +
+                    "464a8e2"),
+            FrameVector(E2EECipher.XSALSA20_POLY1305, 255,
+                "0808080808080808080808080200000000000000000000ff7ff45f63d85d7fdbc5e392d19cba56cd2a8bc6b767" +
+                    "efa9f2ab6e9cfb6988463d737c833eceefa769752d91187df069a0c4d017b9eb9724ef074bb26a9b52989" +
+                    "4ed93ba"),
+            FrameVector(E2EECipher.XSALSA20_POLY1305, 256,
+                "0808080808080808080808080200000000000000000001003391e7462c390477a24e9afde571f86b67976419b1f" +
+                    "0a0bbf9ad68b148c303656c6eb14c9ee9e29ff7b2b212b668561274ab912fefb03ff3d3d1f99c9e6008a03" +
+                    "ecc52"),
+            FrameVector(E2EECipher.XSALSA20_POLY1305, 65535,
+                "08080808080808080808080802000000000000000000ffffe180484b86aad006cfad82f33343e8767eb99de6f5e" +
+                    "5ca4110aeb229cbbb1838d4298dbf706995732ed1137d5abfc4294525c819239dcce503bbe3bd166cf57a" +
+                    "33d18e"),
+            FrameVector(E2EECipher.AES_256_GCM, 0,
+                "080802000000000000000000f86799f46512f47af41aee0ba64d30797f0474a5192996ecf8"),
+            FrameVector(E2EECipher.AES_256_GCM, 1,
+                "08080200000000000000000174b74f650cdb1e0c99d5fb8d2d8bba757cd4ef4571bf63cbdb"),
+            FrameVector(E2EECipher.AES_256_GCM, 255,
+                "0808020000000000000000ffd59afae563522ceee6dfef47c3eb536f30f6da301b51ad67ed"),
+            FrameVector(E2EECipher.AES_256_GCM, 256,
+                "080802000000000000000100ade78c5a5622bc1f24fc895b5af03a05950fc8642c7c64fbe7"),
+            FrameVector(E2EECipher.AES_256_GCM, 65535,
+                "08080200000000000000ffffa99002cf823afeea9575917878ba4641db1b6b7fc26a710295")
+        )
+        for (vector in vectors) {
+            val label = "${vector.cipher} counter ${vector.counter}"
+            val sealed = sealFrame(
+                payload, key, sessionId,
+                E2EEDirection.MOBILE_TO_DESKTOP, E2EEPayloadKind.TEXT, vector.counter, vector.cipher
+            )
+            assertArrayEquals(Hex.decode(vector.frameHex), sealed, "seal $label")
+            assertArrayEquals(
+                payload,
+                openFrame(
+                    Hex.decode(vector.frameHex), key, sessionId,
+                    E2EEDirection.MOBILE_TO_DESKTOP, E2EEPayloadKind.TEXT, vector.counter, vector.cipher
+                ),
+                "open $label"
+            )
+        }
+    }
+
     @Test
     fun `frames round-trip over both ciphers`() {
         val cases = listOf(
