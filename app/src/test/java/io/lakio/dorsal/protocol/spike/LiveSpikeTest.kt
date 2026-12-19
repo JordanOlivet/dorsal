@@ -96,10 +96,12 @@ class LiveSpikeTest {
 
         val offer = json.decodeFromString<OfferEnvelope>(runOrca("pair", "--mobile", "--json"))
         val deviceId = offer.result.deviceId
-        val code = decodePairCode(offer.result.pairingUrl)
-        secrets.add(code.deviceToken)
-        log("pairing offer for device $deviceId (pairedDeviceId ${code.pairedDeviceId}) at ${code.endpoint}")
+        log("pairing offer for device $deviceId")
         try {
+            // The decode sits inside the try: a failure here still reaches the revoke, no orphan pairing.
+            val code = decodePairCode(offer.result.pairingUrl)
+            secrets.add(code.deviceToken)
+            log("pairedDeviceId ${code.pairedDeviceId} at ${code.endpoint}")
             val session = openSession(code) { transcriptHash ->
                 authWithDeviceToken(transcriptHash, code.deviceToken)
             }
@@ -178,10 +180,11 @@ class LiveSpikeTest {
 
         val offer = json.decodeFromString<OfferEnvelope>(runOrca("pair", "--mobile", "--json"))
         val deviceId = offer.result.deviceId
-        val code = decodePairCode(offer.result.pairingUrl)
-        secrets.add(code.deviceToken)
-        log("probe pairing for device $deviceId at ${code.endpoint}")
+        log("probe pairing for device $deviceId")
         try {
+            val code = decodePairCode(offer.result.pairingUrl)
+            secrets.add(code.deviceToken)
+            log("probe endpoint ${code.endpoint}")
             val session = openSession(code) { transcriptHash ->
                 authWithDeviceToken(transcriptHash, code.deviceToken)
             }
@@ -218,10 +221,11 @@ class LiveSpikeTest {
 
         val offer = json.decodeFromString<OfferEnvelope>(runOrca("pair", "--mobile", "--json"))
         val deviceId = offer.result.deviceId
-        val code = decodePairCode(offer.result.pairingUrl)
-        secrets.add(code.deviceToken)
-        log("probe2 pairing for device $deviceId at ${code.endpoint}")
+        log("probe2 pairing for device $deviceId")
         try {
+            val code = decodePairCode(offer.result.pairingUrl)
+            secrets.add(code.deviceToken)
+            log("probe2 endpoint ${code.endpoint}")
             val session = openSession(code) { transcriptHash ->
                 authWithDeviceToken(transcriptHash, code.deviceToken)
             }
