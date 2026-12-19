@@ -50,4 +50,10 @@ class FleetRepository(
     suspend fun restart(agentSessionId: String) = client.restart(agentSessionId)
 
     suspend fun setProjectBaseBranch(projectId: String, branch: String) = client.setProjectBaseBranch(projectId, branch)
+
+    suspend fun discardChanges(worktreeId: String) = client.discardChanges(worktreeId)
+
+    suspend fun commitAndPush(worktreeId: String, message: String) = client.commitAndPush(worktreeId, message)
+
+    suspend fun mergePullRequest(worktreeId: String) = client.mergePullRequest(worktreeId)
 }
