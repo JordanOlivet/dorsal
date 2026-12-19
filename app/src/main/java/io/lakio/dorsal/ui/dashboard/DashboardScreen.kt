@@ -17,6 +17,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -70,6 +71,7 @@ fun DashboardScreen(
     onOpenApprovals: () -> Unit,
     onOpenProject: (String) -> Unit,
     onOpenAgent: (String) -> Unit,
+    onOpenSettings: () -> Unit,
 ) {
     var showSelector by remember { mutableStateOf(false) }
     val collapsed = remember { mutableStateOf(emptySet<String>()) }
@@ -95,6 +97,9 @@ fun DashboardScreen(
                         IconButton(onClick = { showSelector = true }) {
                             Icon(imageVector = Icons.AutoMirrored.Filled.List, contentDescription = "Choose the project")
                         }
+                        IconButton(onClick = onOpenSettings) {
+                            Icon(imageVector = Icons.Filled.Settings, contentDescription = "Settings")
+                        }
                     },
                 )
             },
@@ -114,6 +119,7 @@ fun DashboardScreen(
                                 SectionHeader(
                                     project = section.project,
                                     expanded = expanded,
+                                    onOpen = { onOpenProject(section.project.id) },
                                     onToggle = {
                                         collapsed.value = if (expanded) {
                                             collapsed.value + section.project.id
@@ -191,17 +197,28 @@ private fun FilterRow(states: Set<AgentState>, onToggleStateGroup: (Set<AgentSta
     }
 }
 
-/** A project's collapsible section: its colour, its name, and the chevron of its state. */
+/** A project's collapsible section: its colour, its name opening the detail, and the chevron folding it. */
 @Composable
-private fun SectionHeader(project: io.lakio.dorsal.domain.Project, expanded: Boolean, onToggle: () -> Unit) {
+private fun SectionHeader(
+    project: io.lakio.dorsal.domain.Project,
+    expanded: Boolean,
+    onOpen: () -> Unit,
+    onToggle: () -> Unit,
+) {
     Row(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(horizontal = 16.dp, vertical = 12.dp),
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         ProjectDot(project.color)
         Text(text = project.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-        Text(text = if (expanded) "▾" else "▸", style = MaterialTheme.typography.titleMedium)
+        Text(
+            text = if (expanded) "▾" else "▸",
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier
+                .padding(4.dp)
+                .clickable(onClick = onToggle),
+        )
     }
 }
 

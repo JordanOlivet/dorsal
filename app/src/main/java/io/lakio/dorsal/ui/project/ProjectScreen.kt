@@ -1,5 +1,6 @@
 package io.lakio.dorsal.ui.project
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -86,7 +87,10 @@ fun ProjectScreen(
                     Text(
                         text = "${agent.title} • ${agent.kind.name.lowercase()} • ${stateLabel(agent.state)}",
                         style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onOpenAgent(agent.sessionId) }
+                            .padding(vertical = 6.dp),
                     )
                 }
                 item("worktrees-title") { SectionTitle("Worktrees") }

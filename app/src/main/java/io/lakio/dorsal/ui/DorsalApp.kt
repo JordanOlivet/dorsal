@@ -69,6 +69,7 @@ fun DorsalApp(container: AppContainer) {
                     onOpenApprovals = { navController.navigate(DorsalDestinations.APPROVALS) },
                     onOpenProject = { projectId -> navController.navigate(DorsalDestinations.project(projectId)) },
                     onOpenAgent = { sessionId -> navController.navigate(DorsalDestinations.conversation(sessionId)) },
+                    onOpenSettings = { navController.navigate(DorsalDestinations.SETTINGS) },
                 )
             }
             composable(DorsalDestinations.PROJECT) { entry ->

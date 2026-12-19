@@ -3,6 +3,7 @@ package io.lakio.dorsal.ui.dashboard
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -16,6 +17,7 @@ import io.lakio.dorsal.domain.Worktree
 import io.lakio.dorsal.domain.counters
 import io.lakio.dorsal.ui.drawer.DrawerState
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -31,6 +33,7 @@ class DashboardScreenTest {
     private val toggled = mutableListOf<Set<AgentState>>()
     private val chosen = mutableListOf<String?>()
     private val openedAgents = mutableListOf<String>()
+    private val openedProjects = mutableListOf<String>()
 
     @Test
     fun `the dashboard lists the projects, the counters and the agents`() {
@@ -76,6 +79,22 @@ class DashboardScreenTest {
         composeRule.onNodeWithText("All projects").assertIsNotDisplayed()
     }
 
+    @Test
+    fun `the project header opens the project and its chevron collapses the section`() {
+        setScreen(stateOf(sampleFleet()))
+
+        composeRule.onNodeWithText("one").performClick()
+        assertEquals(listOf("one"), openedProjects)
+
+        // Two sections are expanded, in the snapshot's order: the second chevron folds the second one.
+        composeRule.onAllNodesWithText("▾")[1].performClick()
+
+        assertTrue(
+            "the section did not collapse",
+            composeRule.onAllNodesWithText("Work on a1").fetchSemanticsNodes().isEmpty(),
+        )
+    }
+
     private fun setScreen(state: DashboardState) {
         composeRule.setContent {
             DashboardScreen(
@@ -85,8 +104,9 @@ class DashboardScreenTest {
                 onToggleStateGroup = { toggled += it },
                 onSetProject = { chosen += it },
                 onOpenApprovals = {},
-                onOpenProject = {},
+                onOpenProject = { openedProjects += it },
                 onOpenAgent = { openedAgents += it },
+                onOpenSettings = {},
             )
         }
     }

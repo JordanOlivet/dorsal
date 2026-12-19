@@ -29,6 +29,7 @@ class ProjectScreenTest {
     val composeRule = createComposeRule()
 
     private val openedChanges = mutableListOf<String>()
+    private val openedAgents = mutableListOf<String>()
     private val savedBranches = mutableListOf<String>()
     private var launches = 0
 
@@ -46,6 +47,15 @@ class ProjectScreenTest {
         assertEquals(listOf("w1"), openedChanges)
         assertEquals(1, launches)
         assertEquals(listOf("main"), savedBranches)
+    }
+
+    @Test
+    fun `an agent row opens its conversation`() {
+        setScreen()
+
+        composeRule.onNodeWithText("The running work", substring = true).performClick()
+
+        assertEquals(listOf("a1"), openedAgents)
     }
 
     private fun setScreen() {
@@ -83,7 +93,7 @@ class ProjectScreenTest {
                 onInterruptAll = {},
                 onLaunch = { launches += 1 },
                 onOpenApprovals = {},
-                onOpenAgent = {},
+                onOpenAgent = { openedAgents += it },
                 onOpenChanges = { openedChanges += it },
                 onBack = {},
             )

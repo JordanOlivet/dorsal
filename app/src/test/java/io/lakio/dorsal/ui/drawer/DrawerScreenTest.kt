@@ -57,6 +57,7 @@ class DrawerScreenTest {
                 onOpenApprovals = {},
                 onOpenProject = {},
                 onOpenAgent = {},
+                onOpenSettings = {},
             )
         }
     }

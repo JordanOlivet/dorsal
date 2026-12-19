@@ -3,10 +3,15 @@ package io.lakio.dorsal.ui
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import io.lakio.dorsal.AppContainer
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -16,9 +21,9 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 
 /**
- * The root composable on the Robolectric JVM: the welcome gate and the demo's start destination.
- * The dashboard's body rides a ModalNavigationDrawer whose content does not lay out under
- * Robolectric, so these tests stop at the top bar; the screens themselves carry their own tests.
+ * The root composable on the Robolectric JVM: the welcome gate, the demo's start destination, and
+ * the walks the graph owes — the dashboard's body, its sections and its top bar all lay out here,
+ * so a test clicks its way to the screens beneath instead of trusting the wiring alone.
  */
 @RunWith(RobolectricTestRunner::class)
 class DorsalAppTest {
@@ -57,6 +62,37 @@ class DorsalAppTest {
 
         composeRule.setContent { DorsalApp(app) }
 
-        composeRule.onNodeWithText("Dorsal").assertIsDisplayed()
+        // A dashboard-only node: the welcome carries the same title, so the title proves nothing.
+        composeRule.onNodeWithText("Needs you").assertIsDisplayed()
+    }
+
+    @Test
+    fun `the top bar opens the settings`() {
+        val app = container()
+        app.settings.update { it.copy(demoAccepted = true) }
+
+        composeRule.setContent { DorsalApp(app) }
+
+        composeRule.onNodeWithContentDescription("Settings").performClick()
+
+        // The settings hold it below their scroll: the scroll brings it up, the display proves the walk.
+        composeRule.onNodeWithText("Add project").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `the dashboard walks to a project and its agent conversation`() {
+        val app = container()
+        app.settings.update { it.copy(demoAccepted = true) }
+
+        composeRule.setContent { DorsalApp(app) }
+
+        // The drawer of the conversations composes off-screen and repeats the project names: only the
+        // section header carries a click action.
+        composeRule.onNode(hasText("northwind-api") and hasClickAction()).performClick()
+        composeRule.onNodeWithText("Launch agents").assertIsDisplayed()
+
+        composeRule.onNode(hasText("Refactor the booking service", substring = true) and hasClickAction()).performClick()
+
+        composeRule.onNodeWithTag("conversationInput").assertIsDisplayed()
     }
 }
