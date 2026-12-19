@@ -56,4 +56,12 @@ class FleetRepository(
     suspend fun commitAndPush(worktreeId: String, message: String) = client.commitAndPush(worktreeId, message)
 
     suspend fun mergePullRequest(worktreeId: String) = client.mergePullRequest(worktreeId)
+
+    suspend fun cloneProject(url: String): String = client.cloneProject(url)
+
+    suspend fun addProjectFolder(path: String): String = client.addProjectFolder(path)
+
+    suspend fun renameProject(projectId: String, name: String) = client.renameProject(projectId, name)
+
+    suspend fun setProjectHidden(projectId: String, hidden: Boolean) = client.setProjectHidden(projectId, hidden)
 }
