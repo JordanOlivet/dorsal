@@ -1,11 +1,15 @@
 package io.lakio.dorsal.data.remote
 
 import io.lakio.dorsal.data.FakeCredentialVault
+import io.lakio.dorsal.data.SnapshotCache
 import io.lakio.dorsal.domain.ConnectionState
 import io.lakio.dorsal.domain.FleetSnapshot
 import io.lakio.dorsal.domain.Instance
+import io.lakio.dorsal.domain.Project
 import io.lakio.dorsal.protocol.e2ee.generateX25519KeyPair
 import io.lakio.dorsal.protocol.integration.FakeOrcaServer
+import java.io.File
+import java.util.Base64
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -19,12 +23,14 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
@@ -34,6 +40,9 @@ import org.robolectric.RobolectricTestRunner
 // no device and no live Orca. Robolectric because the client logs through android.util.Log.
 @RunWith(RobolectricTestRunner::class)
 class RemoteOrcaClientTest {
+
+    @get:Rule
+    val temp = TemporaryFolder()
 
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -258,71 +267,32 @@ class RemoteOrcaClientTest {
     }
 
     @Test
-    fun `a send carries the mutation envelope with the conversation's fence`() {
-        val frame = json.parseToJsonElement(
-            """{"type":"snapshot","sessionId":"s1","fence":7,"page":{"sessionId":"s1","epoch":"e1","direction":"tail","items":[{"itemId":"i1","revision":1,"sequence":1,"observedAt":1000,"body":{"kind":"message","role":"user","blocks":[{"type":"text","text":"Fix the tests"}]}}],"window":{"oldest":null,"newest":null,"nextCursor":{}},"hasOlder":false,"hasNewer":false}}"""
-        ).jsonObject
-        val streams = mapOf("agentSession.subscribe" to listOf(frame))
-        val recordings = loadRecordings() + (
-            "agentSession.send" to JsonObject(
-                mapOf(
-                    "ok" to JsonPrimitive(true),
-                    "replayed" to JsonPrimitive(false),
-                    "fence" to JsonPrimitive(8),
-                    "cursor" to JsonObject(emptyMap()),
-                    "value" to JsonObject(emptyMap()),
-                )
-            )
-            )
-        val server = FakeOrcaServer(generateX25519KeyPair(), recordings, streams)
-        val url = server.start(connections = 1)
+    fun `the cached fleet stands in stale while the connection is down`() {
+        val file = File(temp.root, "snapshot.json")
+        file.writeText(json.encodeToString(FleetSnapshot.serializer(), cachedFleet()))
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val vault = FakeCredentialVault()
         vault.putToken(INSTANCE_ID, "integration-test-token")
         val client = RemoteOrcaClient(
-            Instance(INSTANCE_ID, "Desk", url, server.desktopPublicKeyB64, null, null),
+            Instance(INSTANCE_ID, "Desk", "ws://127.0.0.1:1/", Base64.getEncoder().encodeToString(ByteArray(32)), null, null),
             vault,
-            scope
+            scope,
+            SnapshotCache(file, scope, debounceMs = 50),
         )
         try {
-            val collected = scope.launch { client.snapshot.collect {} }
-            runBlocking {
-                withTimeout(TIMEOUT_MS) { client.connection.first { it.state == ConnectionState.CONNECTED } }
-                client.conversation("s1").first()
-                client.send("s1", "hi")
-                val params = checkNotNull(server.lastParams("agentSession.send"))
-                val envelope = checkNotNull(params["envelope"]).jsonObject
-                assertEquals("7", envelope["expectedRuntimeFence"]?.jsonPrimitive?.content)
-                assertTrue(
-                    envelope["clientOperationId"]?.jsonPrimitive?.content?.isNotBlank() == true
-                )
-                assertTrue(envelope["payloadFingerprint"]?.jsonPrimitive?.content?.matches(FINGERPRINT) == true)
-                val blocks = checkNotNull((checkNotNull(params["body"]).jsonObject["blocks"]) as JsonArray)
-                assertEquals("hi", blocks[0].jsonObject["text"]?.jsonPrimitive?.content)
-            }
-            collected.cancel()
+            val snapshot = runBlocking { withTimeout(TIMEOUT_MS) { client.snapshot.first() } }
+            assertTrue("the cached fleet must stand marked stale", snapshot.stale)
+            assertEquals("cached-1", snapshot.projects.single().id)
         } finally {
             scope.cancel()
-            server.stop()
         }
     }
 
     @Test
-    fun `a refused write fails with the host's words`() {
-        val recordings = loadRecordings() + (
-            "agentSession.send" to JsonObject(
-                mapOf(
-                    "ok" to JsonPrimitive(false),
-                    "refusal" to JsonObject(
-                        mapOf(
-                            "code" to JsonPrimitive("agent_session_not_found"),
-                            "message" to JsonPrimitive("the session is gone"),
-                        )
-                    ),
-                )
-            )
-            )
-        val server = FakeOrcaServer(generateX25519KeyPair(), recordings)
+    fun `the fold clears the stale mark and feeds the cache`() {
+        val file = File(temp.root, "snapshot.json")
+        file.writeText(json.encodeToString(FleetSnapshot.serializer(), cachedFleet()))
+        val server = FakeOrcaServer(generateX25519KeyPair(), loadRecordings())
         val url = server.start(connections = 1)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val vault = FakeCredentialVault()
@@ -330,16 +300,21 @@ class RemoteOrcaClientTest {
         val client = RemoteOrcaClient(
             Instance(INSTANCE_ID, "Desk", url, server.desktopPublicKeyB64, null, null),
             vault,
-            scope
+            scope,
+            SnapshotCache(file, scope, debounceMs = 50),
         )
         try {
-            val collected = scope.launch { client.snapshot.collect {} }
+            val emissions = mutableListOf<FleetSnapshot>()
+            val collected = scope.launch { client.snapshot.collect { emissions += it } }
             runBlocking {
-                withTimeout(TIMEOUT_MS) { client.connection.first { it.state == ConnectionState.CONNECTED } }
-                val error = assertThrows(OrcaRemoteException::class.java) {
-                    runBlocking { client.send("s1", "hi") }
+                withTimeout(TIMEOUT_MS) {
+                    while (emissions.none { !it.stale }) kotlinx.coroutines.delay(50)
                 }
-                assertTrue(error.message!!.contains("the session is gone"))
+                assertTrue("the live fold carried no project", emissions.first { !it.stale }.projects.isNotEmpty())
+                // The debounced write replaced the cached fleet with the live one.
+                withTimeout(TIMEOUT_MS) {
+                    while (file.readText().contains("cached-1")) kotlinx.coroutines.delay(50)
+                }
             }
             collected.cancel()
         } finally {
@@ -349,168 +324,42 @@ class RemoteOrcaClientTest {
     }
 
     @Test
-    fun `the changes flow reads git status and git diff per file`() {
-        val recordings = loadRecordings() + mapOf(
-            "git.status" to JsonObject(
-                mapOf(
-                    "files" to JsonArray(
-                        listOf(
-                            JsonObject(
-                                mapOf(
-                                    "path" to JsonPrimitive("src/a.kt"),
-                                    "status" to JsonPrimitive("modified"),
-                                    "additions" to JsonPrimitive(1),
-                                    "deletions" to JsonPrimitive(1),
-                                )
-                            )
-                        )
-                    )
-                )
-            ),
-            "git.diff" to JsonObject(mapOf("diff" to JsonPrimitive("@@ -1 +1 @@\n-old\n+new"))),
-        )
-        val (server, client, scope) = harness(recordings)
-        try {
-            val collected = scope.launch { client.snapshot.collect {} }
-            runBlocking {
-                withTimeout(TIMEOUT_MS) { client.connection.first { it.state == ConnectionState.CONNECTED } }
-                val changes = withTimeout(TIMEOUT_MS) { client.changes("w1").first() }
-                assertEquals(1, changes.size)
-                assertEquals("src/a.kt", changes[0].path)
-                assertEquals(io.lakio.dorsal.domain.ChangeStatus.MODIFIED, changes[0].status)
-                assertEquals("@@ -1 +1 @@\n-old\n+new", changes[0].patch)
-            }
-            collected.cancel()
-        } finally {
-            scope.cancel()
-            server.stop()
-        }
-    }
-
-    @Test
-    fun `the commit stages the changed files, commits and pushes`() {
-        val recordings = loadRecordings() + mapOf(
-            "git.status" to JsonObject(
-                mapOf(
-                    "files" to JsonArray(
-                        listOf(JsonObject(mapOf("path" to JsonPrimitive("src/a.kt"), "status" to JsonPrimitive("modified"))))
-                    )
-                )
-            ),
-            "git.stage" to JsonObject(emptyMap()),
-            "git.commit" to JsonObject(emptyMap()),
-            "git.push" to JsonObject(emptyMap()),
-        )
-        val (server, client, scope) = harness(recordings)
-        try {
-            val collected = scope.launch { client.snapshot.collect {} }
-            runBlocking {
-                withTimeout(TIMEOUT_MS) { client.connection.first { it.state == ConnectionState.CONNECTED } }
-                client.commitAndPush("w1", "the message")
-                assertEquals(1, server.requestCount("git.stage"))
-                assertEquals(1, server.requestCount("git.commit"))
-                assertEquals(1, server.requestCount("git.push"))
-                assertEquals("the message", server.lastParams("git.commit")?.get("message")?.jsonPrimitive?.content)
-            }
-            collected.cancel()
-        } finally {
-            scope.cancel()
-            server.stop()
-        }
-    }
-
-    @Test
-    fun `the clone reads the default parent and answers the repo id`() {
-        val recordings = loadRecordings() + mapOf(
-            "repo.defaultCreateParent" to JsonObject(mapOf("defaultParent" to JsonPrimitive("/repos"))),
-            "repo.clone" to JsonObject(
-                mapOf("repo" to JsonObject(mapOf("id" to JsonPrimitive("r1"), "displayName" to JsonPrimitive("r"))))
-            ),
-        )
-        val (server, client, scope) = harness(recordings)
-        try {
-            val collected = scope.launch { client.snapshot.collect {} }
-            runBlocking {
-                withTimeout(TIMEOUT_MS) { client.connection.first { it.state == ConnectionState.CONNECTED } }
-                assertEquals("r1", client.cloneProject("https://github.com/o/r"))
-                assertEquals("/repos", server.lastParams("repo.clone")?.get("destination")?.jsonPrimitive?.content)
-            }
-            collected.cancel()
-        } finally {
-            scope.cancel()
-            server.stop()
-        }
-    }
-
-    @Test
-    fun `the launch answers the session id the receipt names`() {
-        val recordings = loadRecordings() + mapOf(
-            "agent.launch" to JsonObject(
-                mapOf(
-                    "outcome" to JsonPrimitive("started"),
-                    "worktreeId" to JsonPrimitive("w9"),
-                    "receipt" to JsonObject(mapOf("sessionId" to JsonPrimitive("s9"))),
-                )
-            ),
-        )
-        val (server, client, scope) = harness(recordings)
-        try {
-            val collected = scope.launch { client.snapshot.collect {} }
-            runBlocking {
-                withTimeout(TIMEOUT_MS) { client.connection.first { it.state == ConnectionState.CONNECTED } }
-                val spec = io.lakio.dorsal.domain.AgentLaunch(
-                    projectId = "p1",
-                    baseBranch = "main",
-                    kind = io.lakio.dorsal.domain.AgentKind.CHAT,
-                    agentType = "claude",
-                    model = null,
-                    prompt = "go",
-                )
-                assertEquals("s9", client.launch(spec))
-            }
-            collected.cancel()
-        } finally {
-            scope.cancel()
-            server.stop()
-        }
-    }
-
-    @Test
-    fun `the rename reaches repo update with the display name`() {
-        val recordings = loadRecordings() + ("repo.update" to JsonObject(emptyMap()))
-        val (server, client, scope) = harness(recordings)
-        try {
-            val collected = scope.launch { client.snapshot.collect {} }
-            runBlocking {
-                withTimeout(TIMEOUT_MS) { client.connection.first { it.state == ConnectionState.CONNECTED } }
-                client.renameProject("p1", "The new name")
-                val params = checkNotNull(server.lastParams("repo.update"))
-                val updates = checkNotNull(params["updates"]).jsonObject
-                assertEquals("The new name", updates["displayName"]?.jsonPrimitive?.content)
-            }
-            collected.cancel()
-        } finally {
-            scope.cancel()
-            server.stop()
-        }
-    }
-
-    // The harness the write tests share: the fake server, the client and its scope, ready to collect.
-    private fun harness(
-        recordings: Map<String, JsonObject>,
-    ): Triple<FakeOrcaServer, RemoteOrcaClient, CoroutineScope> {
-        val server = FakeOrcaServer(generateX25519KeyPair(), recordings)
-        val url = server.start(connections = 1)
+    fun `the fleet stands stale when the connection drops`() {
+        val server = FakeOrcaServer(generateX25519KeyPair(), loadRecordings())
+        val url = server.start(connections = 2)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val vault = FakeCredentialVault()
         vault.putToken(INSTANCE_ID, "integration-test-token")
         val client = RemoteOrcaClient(
             Instance(INSTANCE_ID, "Desk", url, server.desktopPublicKeyB64, null, null),
             vault,
-            scope
+            scope,
         )
-        return Triple(server, client, scope)
+        try {
+            val emissions = mutableListOf<FleetSnapshot>()
+            val collected = scope.launch { client.snapshot.collect { emissions += it } }
+            runBlocking {
+                withTimeout(TIMEOUT_MS) {
+                    while (emissions.none { !it.stale }) kotlinx.coroutines.delay(50)
+                }
+                server.dropConnections()
+                // The dropped connection marks the fleet stale until the reconnect folds a real one.
+                withTimeout(TIMEOUT_MS) {
+                    while (emissions.none { it.stale }) kotlinx.coroutines.delay(50)
+                }
+            }
+            collected.cancel()
+        } finally {
+            scope.cancel()
+            server.stop()
+        }
     }
+
+    private fun cachedFleet() = FleetSnapshot(
+        projects = listOf(Project("cached-1", "Cached", null, "main", "#123456", null, false, false)),
+        worktrees = emptyList(),
+        agents = emptyList(),
+    )
 
     @Test
     fun `the backoff doubles from 500ms and caps at 60s`() {

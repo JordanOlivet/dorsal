@@ -23,6 +23,7 @@ data class Instance(
 )
 
 /** A repo of an instance, with its badge colour and icon (Orca's `repo.list` entry). */
+@Serializable
 data class Project(
     val id: String,
     val name: String,
@@ -41,9 +42,11 @@ data class Project(
 )
 
 /** Orca's `repoIcon`: an image the host serves. */
+@Serializable
 data class RepoIcon(val type: String, val src: String)
 
 /** A worktree of a project, on its branch; carries its linked pull request when there is one. */
+@Serializable
 data class Worktree(
     val id: String,
     val projectId: String,
@@ -53,6 +56,7 @@ data class Worktree(
 )
 
 /** The pull request a worktree is linked to (Orca's `linkedPR`). */
+@Serializable
 data class LinkedPullRequest(val number: Int, val url: String, val title: String)
 
 /** A chat agent has a structured conversation; a terminal agent has a transcript (docs/SPEC.md). */
@@ -68,6 +72,7 @@ enum class AgentState { PENDING, RUNNING, NEEDS_APPROVAL, NEEDS_REPLY, DONE, ERR
 enum class OrcaAgentState { WORKING, BLOCKED, WAITING, DONE }
 
 /** An agent of a worktree. Its [state] is Dorsal's, mapped by [AgentStates.dorsalState]. */
+@Serializable
 data class Agent(
     /** Orca's `orcaSessionId`: what the protocol addresses the agent by. */
     val sessionId: String,
@@ -85,11 +90,15 @@ data class Agent(
     val lastMessage: String?,
 )
 
-/** The whole fleet at an instant: what the repository folds the events into (docs/ARCHITECTURE.md). */
+/** The whole fleet at an instant: what the repository folds the events into (docs/ARCHITECTURE.md).
+ * [stale] marks the fleet the snapshot cache stands in at the launch, or the last one a dropped
+ * connection left: it is not the live fleet until the next fold (E.8). */
+@Serializable
 data class FleetSnapshot(
     val projects: List<Project>,
     val worktrees: List<Worktree>,
     val agents: List<Agent>,
+    val stale: Boolean = false,
 )
 
 /** A file a worktree changed, with its unified diff (Orca's `git.status` and `git.diff`). */

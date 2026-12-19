@@ -2,6 +2,7 @@ package io.lakio.dorsal.data.remote
 
 import android.util.Log
 import io.lakio.dorsal.data.CredentialVault
+import io.lakio.dorsal.data.SnapshotCache
 import io.lakio.dorsal.domain.AgentKind
 import io.lakio.dorsal.domain.AgentLaunch
 import io.lakio.dorsal.domain.ApprovalIntent
@@ -47,6 +48,7 @@ class RemoteOrcaClient(
     private val instance: Instance,
     private val vault: CredentialVault,
     scope: CoroutineScope,
+    private val cache: SnapshotCache? = null,
 ) : OrcaClient {
 
     // Null until the first fold: the snapshot flow must not emit the empty fleet as if it were data.
@@ -63,11 +65,21 @@ class RemoteOrcaClient(
     private val folds = java.util.concurrent.ConcurrentHashMap<String, ConversationFold>()
 
     override val snapshot: Flow<FleetSnapshot> = callbackFlow {
+        // The cached fleet stands in until the connection folds a real one, marked stale (E.8).
+        cache?.read()?.let { cached -> fleet.value = cached.copy(stale = true) }
         host.start(
-            onState = { connectionState.value = it },
+            onState = { state ->
+                connectionState.value = state
+                // The fleet the connection dropped is no longer the live one: it stands marked
+                // stale until the reconnect folds a real one.
+                if (state.state == ConnectionState.RECONNECTING || state.state == ConnectionState.FAILED) {
+                    markStale()
+                }
+            },
             onFatal = { reason ->
                 Log.w(TAG, "the connection to ${instance.endpoint} ended for good: $reason")
                 connectionState.value = Connection(ConnectionState.FAILED, reason)
+                markStale()
             },
         )
         // The first fold and every fleet signal re-read the listings: the census of the fleet
@@ -467,7 +479,8 @@ class RemoteOrcaClient(
     }
 
     // The three listings folded into the snapshot: read at the first connection and after every
-    // frame of the fleet subscription.
+    // frame of the fleet subscription. The fold is the live fleet: it clears the stale mark and
+    // feeds the cache, written debounced.
     private suspend fun foldListings() {
         val repos = host.call("repo.list")
         val worktrees = host.call("worktree.list")
@@ -475,11 +488,18 @@ class RemoteOrcaClient(
         val projectArray = (repos["repos"] as? JsonArray) ?: JsonArray(emptyList())
         val worktreeArray = (worktrees["worktrees"] as? JsonArray) ?: JsonArray(emptyList())
         val agentArray = (agents["agents"] as? JsonArray) ?: JsonArray(emptyList())
-        fleet.value = FleetSnapshot(
+        val snapshot = FleetSnapshot(
             projects = parseProjects(projectArray, mainBranchesOf(worktreeArray)) { Log.w(TAG, it) },
             worktrees = parseWorktrees(worktreeArray),
             agents = parseAgents(agentArray) { Log.w(TAG, it) },
         )
+        fleet.value = snapshot
+        cache?.writeDebounced(snapshot)
+    }
+
+    private fun markStale() {
+        val current = fleet.value ?: return
+        if (!current.stale) fleet.value = current.copy(stale = true)
     }
 
     private companion object {
