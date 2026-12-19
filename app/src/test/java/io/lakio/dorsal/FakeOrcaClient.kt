@@ -24,8 +24,10 @@ class FakeOrcaClient(
 
     val fleet = MutableStateFlow(initial)
     override val snapshot: Flow<FleetSnapshot> = fleet
-    override val connection: StateFlow<Connection> =
-        MutableStateFlow(Connection(ConnectionState.CONNECTED))
+
+    /** The connection the tests move, so the screens that fold it see it move. */
+    val connectionState = MutableStateFlow(Connection(ConnectionState.CONNECTED))
+    override val connection: StateFlow<Connection> = connectionState
 
     val conversationFlow = flowOf<ConversationEvent>(ConversationEvent.Snapshot(emptyList()))
     override fun conversation(agentSessionId: String): Flow<ConversationEvent> = conversationFlow

@@ -6,6 +6,8 @@ import io.lakio.dorsal.domain.Agent
 import io.lakio.dorsal.domain.AgentFilter
 import io.lakio.dorsal.domain.AgentKind
 import io.lakio.dorsal.domain.AgentState
+import io.lakio.dorsal.domain.Connection
+import io.lakio.dorsal.domain.ConnectionState
 import io.lakio.dorsal.domain.FleetCounters
 import io.lakio.dorsal.domain.FleetSnapshot
 import io.lakio.dorsal.domain.Project
@@ -76,6 +78,19 @@ class DashboardViewModelTest {
         assertEquals(listOf("two"), vm.state.value.sections.map { it.project.id })
         assertEquals(listOf("a3"), vm.state.value.sections.single().agents.map { it.sessionId })
         assertEquals("two", vm.state.value.filter.projectId)
+    }
+
+    @Test
+    fun `the connection state reaches the screen state`() {
+        val client = FakeOrcaClient(sampleFleet())
+        val vm = DashboardViewModel(FleetRepository(client, scope))
+        job = scope.launch { vm.state.collect { } }
+
+        assertEquals(Connection(ConnectionState.CONNECTED), vm.state.value.connection)
+
+        client.connectionState.value = Connection(ConnectionState.RECONNECTING, "the host went away")
+
+        assertEquals(Connection(ConnectionState.RECONNECTING, "the host went away"), vm.state.value.connection)
     }
 
     /** The view model over the fake fleet, with a collector keeping its state folded. */

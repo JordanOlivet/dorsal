@@ -11,14 +11,15 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 
 /**
- * The first-launch screen (docs/SPEC.md, screen 1): try the demo, or pair with Orca. Pairing waits
- * for the network client (R-1.5), so its button is there and disabled, with what it waits for.
+ * The first-launch screen (docs/SPEC.md, screen 1): try the demo, or pair with Orca. The pairing
+ * opens the sheet that scans the QR code Orca shows or takes its pasted link (R-1.5 E.10).
  */
 @Composable
-fun WelcomeScreen(onTryDemo: () -> Unit) {
+fun WelcomeScreen(onTryDemo: () -> Unit, onPair: () -> Unit) {
     Column(
         modifier = Modifier.fillMaxSize().padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -32,12 +33,8 @@ fun WelcomeScreen(onTryDemo: () -> Unit) {
         Button(onClick = onTryDemo) {
             Text(text = "Try the demo")
         }
-        OutlinedButton(onClick = {}, enabled = false) {
+        OutlinedButton(onClick = onPair, modifier = Modifier.testTag("pairWithOrca")) {
             Text(text = "Pair with Orca")
         }
-        Text(
-            text = "Pairing with a live Orca host comes next.",
-            style = MaterialTheme.typography.bodySmall,
-        )
     }
 }

@@ -1,8 +1,8 @@
 package io.lakio.dorsal.ui
 
+import android.net.Uri
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -12,7 +12,10 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import io.lakio.dorsal.AppContainer
+import io.lakio.dorsal.data.FakeCredentialVault
+import java.util.Base64
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -33,13 +36,38 @@ class DorsalAppTest {
 
     private fun container() = AppContainer(RuntimeEnvironment.getApplication().filesDir)
 
+    /** A container whose pairing seals into memory: the Keystore is not on the JVM. */
+    private fun pairableContainer() =
+        AppContainer(RuntimeEnvironment.getApplication().filesDir, vault = FakeCredentialVault())
+
     @Test
-    fun `the first launch shows the welcome, pairing disabled`() {
+    fun `the first launch shows the welcome and offers the pairing`() {
         composeRule.setContent { DorsalApp(container()) }
 
         composeRule.onNodeWithText("Dorsal").assertIsDisplayed()
         composeRule.onNodeWithText("Try the demo").assertIsEnabled().assertIsDisplayed()
-        composeRule.onNodeWithText("Pair with Orca").assertIsNotEnabled()
+        composeRule.onNodeWithText("Pair with Orca").assertIsEnabled()
+    }
+
+    @Test
+    fun `the welcome opens the pairing sheet and a pasted link pairs`() {
+        composeRule.setContent { DorsalApp(pairableContainer()) }
+
+        composeRule.onNodeWithTag("pairWithOrca").performClick()
+        composeRule.onNodeWithTag("pairingLink").performTextInput(pairingLink())
+        composeRule.onNodeWithTag("pairingSubmit").performClick()
+
+        // A dashboard-only node: the walk proves the link paired and the source switched to it.
+        composeRule.onNodeWithText("Needs you").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a pairing link handed over by the system pairs and opens the dashboard`() {
+        composeRule.setContent {
+            DorsalApp(pairableContainer(), deepLink = Uri.parse(pairingLink()))
+        }
+
+        composeRule.onNodeWithText("Needs you").assertIsDisplayed()
     }
 
     @Test
@@ -94,5 +122,12 @@ class DorsalAppTest {
         composeRule.onNode(hasText("Refactor the booking service", substring = true) and hasClickAction()).performClick()
 
         composeRule.onNodeWithTag("conversationInput").assertIsDisplayed()
+    }
+
+    /** A pairing offer for a host that refuses at once: the walk never waits on its connection. */
+    private fun pairingLink(): String {
+        val hostKey = Base64.getEncoder().encodeToString(ByteArray(32) { it.toByte() })
+        val offer = """{"v":2,"endpoint":"ws://127.0.0.1:1","deviceToken":"tok","publicKeyB64":"$hostKey","pairedDeviceId":"dev-1"}"""
+        return "orca://pair?code=${Base64.getUrlEncoder().encodeToString(offer.toByteArray(Charsets.UTF_8))}"
     }
 }

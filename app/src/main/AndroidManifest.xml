@@ -1,6 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- The QR scan of the pairing (D.3): the camera, asked at runtime when the sheet opens.
+         The app pairs without one too, by pasting the link: the feature is not required. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+
     <!-- No backup until the credential vault decides what may leave the device (docs/ARCHITECTURE.md). -->
     <application
         android:name=".DorsalApplication"
@@ -13,10 +18,18 @@
         android:theme="@android:style/Theme.Material.NoActionBar">
         <activity
             android:name=".MainActivity"
-            android:exported="true">
+            android:exported="true"
+            android:launchMode="singleTask">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- The pairing link Orca shows and the phone's camera or browser hands over (docs/PROTOCOL.md section 2). -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="orca" android:host="pair" />
             </intent-filter>
         </activity>
     </application>

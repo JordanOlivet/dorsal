@@ -4,6 +4,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -11,6 +12,8 @@ import io.lakio.dorsal.domain.Agent
 import io.lakio.dorsal.domain.AgentFilter
 import io.lakio.dorsal.domain.AgentKind
 import io.lakio.dorsal.domain.AgentState
+import io.lakio.dorsal.domain.Connection
+import io.lakio.dorsal.domain.ConnectionState
 import io.lakio.dorsal.domain.FleetSnapshot
 import io.lakio.dorsal.domain.Project
 import io.lakio.dorsal.domain.Worktree
@@ -93,6 +96,22 @@ class DashboardScreenTest {
             "the section did not collapse",
             composeRule.onAllNodesWithText("Work on a1").fetchSemanticsNodes().isEmpty(),
         )
+    }
+
+    @Test
+    fun `the top bar tells the connection state in words and colour`() {
+        setScreen(stateOf(sampleFleet()).copy(connection = Connection(ConnectionState.CONNECTED)))
+
+        composeRule.onNodeWithTag("connectionIndicator").assertIsDisplayed()
+        composeRule.onNodeWithText("Connected").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a failed connection reads as disconnected`() {
+        setScreen(stateOf(sampleFleet()).copy(connection = Connection(ConnectionState.FAILED, "the host refused")))
+
+        composeRule.onNodeWithTag("connectionIndicator").assertIsDisplayed()
+        composeRule.onNodeWithText("Disconnected").assertIsDisplayed()
     }
 
     private fun setScreen(state: DashboardState) {

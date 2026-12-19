@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<lint>
+    <!-- The QR analysis of the pairing (R-1.5 E.10) reads the camera frame through CameraX's
+         experimental image API. The Kotlin compiler does not enforce the marker (it is not
+         @RequiresOptIn); Lint does, and the project-wide opt-in is the sanctioned answer. -->
+    <issue id="UnsafeOptInUsageError">
+        <option name="opt-in" value="androidx.camera.core.ExperimentalGetImage" />
+    </issue>
+</lint>

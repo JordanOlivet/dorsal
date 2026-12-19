@@ -1,32 +1,128 @@
 package io.lakio.dorsal.ui.settings
 
+import io.lakio.dorsal.data.InstanceStore
 import io.lakio.dorsal.data.SettingsStore
 import io.lakio.dorsal.data.ThemeModeSetting
+import io.lakio.dorsal.domain.Instance
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
-import java.io.File
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
 
-/** The settings' view model: the theme it switches is written and read back. */
+// The settings' view model (E.9, E.10): the theme, the source switch and the instances. Robolectric
+// because the stores log through android.util.Log; the main dispatcher is the test's, so the view
+// model's scope runs inline.
+@OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
 class SettingsViewModelTest {
 
     @get:Rule
     val folder = TemporaryFolder()
 
-    // An unconfined scope runs the persisted write inline, so the assertion sees it without waiting.
-    private val scope = CoroutineScope(Dispatchers.Unconfined)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+    private var job: Job? = null
+
+    // The stores read the rule's folder: lazy, so they build once the test runs and the folder exists.
+    private val settings by lazy { SettingsStore(File(folder.root, "settings.json"), scope) }
+    private val instances by lazy { InstanceStore(File(folder.root, "instances.json"), scope) }
+
+    @Before
+    fun setUp() {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+    }
+
+    @After
+    fun tearDown() {
+        job?.cancel()
+        scope.cancel()
+        Dispatchers.resetMain()
+    }
 
     @Test
     fun `the theme mode is written and read back`() {
-        val file = File(folder.root, "settings.json")
-        val vm = SettingsViewModel(SettingsStore(file, scope))
+        val vm = subscribe()
 
         vm.setThemeMode(ThemeModeSetting.DARK)
 
-        assertEquals(ThemeModeSetting.DARK, vm.state.value.themeMode)
-        assertEquals(ThemeModeSetting.DARK, SettingsStore(file, scope).settings.value.themeMode)
+        assertEquals(ThemeModeSetting.DARK, vm.state.value.settings.themeMode)
+        assertEquals(ThemeModeSetting.DARK, settings.settings.value.themeMode)
     }
+
+    @Test
+    fun `the source switches to an instance and back to the demo`() {
+        val vm = subscribe()
+
+        vm.setSource("dev-1")
+        assertEquals("dev-1", vm.state.value.settings.activeSource)
+
+        vm.setSource(null)
+        assertNull(vm.state.value.settings.activeSource)
+    }
+
+    @Test
+    fun `removing the active instance switches the source back to the demo`() {
+        val vm = subscribe()
+        instances.upsert(instance("dev-1"))
+        settings.update { it.copy(activeSource = "dev-1") }
+
+        vm.removeInstance("dev-1")
+
+        assertNull(vm.state.value.settings.activeSource)
+        assertEquals(emptyList<String>(), vm.state.value.instances.map { it.id })
+    }
+
+    @Test
+    fun `removing an idle instance leaves the source alone`() {
+        val vm = subscribe()
+        instances.upsert(instance("dev-1"))
+        settings.update { it.copy(activeSource = "dev-2") }
+
+        vm.removeInstance("dev-1")
+
+        assertEquals("dev-2", vm.state.value.settings.activeSource)
+    }
+
+    @Test
+    fun `renaming an instance keeps its other fields`() {
+        val vm = subscribe()
+        instances.upsert(instance("dev-1"))
+
+        vm.renameInstance("dev-1", "Home Orca")
+
+        val renamed = vm.state.value.instances.single()
+        assertEquals("Home Orca", renamed.name)
+        assertEquals("ws://100.64.0.5:6768", renamed.endpoint)
+    }
+
+    /** The view model with a collector keeping its state folded. */
+    private fun subscribe(): SettingsViewModel {
+        val vm = SettingsViewModel(settings, instances)
+        job = scope.launch { vm.state.collect { } }
+        return vm
+    }
+
+    private fun instance(id: String) = Instance(
+        id = id,
+        name = "Orca at 100.64.0.5",
+        endpoint = "ws://100.64.0.5:6768",
+        hostKey = "key",
+        deviceId = null,
+        lastSeen = null,
+    )
 }
