@@ -18,10 +18,10 @@ One Gradle module, `app`, the layers as packages under the app's root package, `
 | `domain` | the model (`Instance`, `Project`, `Worktree`, `Agent`, `ConversationItem`, `Approval`, `FileChange`), the state mapping, counters, filters, search, the diff parser, the `OrcaClient` interface | Kotlin, kotlinx.coroutines, kotlinx.serialization |
 | `protocol` | the pairing offer parser, the E2EE v2 handshake and framing, the RPC envelope, the method calls and their result types, the subscription router | `domain`, kotlinx.serialization, BouncyCastle; no Android, no OkHttp (the socket is an interface) |
 | `data` | `RemoteOrcaClient` (OkHttp WebSocket adapter + `protocol`), `DemoOrcaClient` (the scripted fleet and its simulated streaming), the snapshot cache, the instance store, the credential vault | `domain`, `protocol`, Android |
-| `ui` | the Compose screens, the view models, the theme, navigation | `domain`, Android |
+| `ui` | the Compose screens, the view models, the theme, navigation | split by file and guarded (ADR-006): the view models — Kotlin, coroutines, `domain`, `data`, `androidx.lifecycle`, no Android, no Compose; the screens — `domain`, `data`, Android, androidx, the root package |
 | `app` (the root package itself) | `MainActivity`, the application container (manual constructor injection), notifications, the foreground service, the deep link `orca://pair` | everything |
 
-The `domain` and `protocol` packages are the candidates for their own Gradle modules (pure Kotlin/JVM) when the app module grows; until then a JUnit test over their sources, `LayerImportsTest`, guards their imports (ADR-006).
+The `domain` and `protocol` packages are the candidates for their own Gradle modules (pure Kotlin/JVM) when the app module grows; until then a JUnit test over the sources, `LayerImportsTest`, guards their imports and — since R-1.8 — the `ui` package's too (ADR-006).
 
 ## Data model
 
