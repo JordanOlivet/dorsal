@@ -15,8 +15,10 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -26,6 +28,10 @@ import org.junit.jupiter.api.Test
  * streaming). The tests run on virtual time: the demo's `delay` is skipped, so the streaming is
  * asserted piece by piece without waiting for it (decision D.2 of the journal).
  */
+// The client streams a chunk every 24 ms, so 100 ms of virtual time leaves a scripted writing under
+// way, a few chunks in: enough to interrupt it or to send over it.
+private const val MID_STREAM_MS = 100L
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class DemoOrcaClientTest {
 
@@ -72,16 +78,21 @@ class DemoOrcaClientTest {
     }
 
     @Test
-    fun `interrupting stops the agent and drops its writing`() = runTest {
+    fun `interrupting stops the agent and the writing under way`() = runTest {
         val client = client(this)
+        val events = mutableListOf<ConversationEvent>()
+        val job = launch { client.conversation("nw-a1").collect { events += it } }
+        advanceTimeBy(MID_STREAM_MS)
+        val midStream = events.size
+        assertTrue(midStream > 1, "the writing never started")
 
         client.interrupt("nw-a1")
         advanceUntilIdle()
-        val events = eventsWhile(client, "nw-a1")
+        job.cancel()
 
         assertEquals(AgentState.STOPPED, client.snapshot.first().agents.single { it.sessionId == "nw-a1" }.state)
-        // Only the conversation as it stands: the message being written is gone.
-        assertEquals(1, events.size)
+        // The stream stopped with the interrupt: not one chunk arrived after it.
+        assertEquals(midStream, events.size)
     }
 
     @Test
@@ -103,6 +114,26 @@ class DemoOrcaClientTest {
     }
 
     @Test
+    fun `sending while the agent is writing streams the reply`() = runTest {
+        val client = client(this)
+        val script = demoFleet(now).agents.single { it.sessionId == "nw-a1" }
+        val writingId = requireNotNull(script.writing).itemId
+        val events = mutableListOf<ConversationEvent>()
+        val job = launch { client.conversation("nw-a1").collect { events += it } }
+        advanceTimeBy(MID_STREAM_MS)
+
+        client.send("nw-a1", "keep going")
+        advanceUntilIdle()
+        job.cancel()
+
+        // The reply is the message that is not the scripted writing: it must arrive, not be swallowed
+        // by the writing that was under way.
+        val replies = events.mapNotNull { event -> (event as? ConversationEvent.Item)?.item as? Message }
+            .filter { it.role == Role.ASSISTANT && it.id != writingId }
+        assertTrue(replies.isNotEmpty(), "the reply never streamed")
+    }
+
+    @Test
     fun `answering an approval resumes the agent`() = runTest {
         val client = client(this)
 
@@ -112,6 +143,17 @@ class DemoOrcaClientTest {
         assertEquals(AgentState.RUNNING, client.snapshot.first().agents.single { it.sessionId == "nw-a2" }.state)
         val approval = opened(client, "nw-a2").filterIsInstance<ApprovalItem>().single()
         assertEquals(ApprovalIntent.ALLOW_ONCE, approval.answeredWith)
+    }
+
+    @Test
+    fun `answering an approval sets the agent writing again`() = runTest {
+        val client = client(this)
+
+        client.respondToApproval("nw-a2", "nw-a2-ap1", ApprovalIntent.ALLOW_ONCE)
+        advanceUntilIdle()
+
+        // An agent back to work writes something: the dashboard does not announce a silence.
+        assertTrue(opened(client, "nw-a2").last() is Message, "the agent resumed without writing anything")
     }
 
     @Test
@@ -145,6 +187,21 @@ class DemoOrcaClientTest {
     }
 
     @Test
+    fun `interrupting a launched agent before it reports keeps it from writing`() = runTest {
+        val client = client(this)
+
+        val sessionId = client.launch(
+            AgentLaunch("quarry-cli", "main", AgentKind.CHAT, "claude", "claude-sonnet-5-5", "Add a --version flag"),
+        )
+        client.interrupt(sessionId)
+        advanceUntilIdle()
+
+        assertEquals(AgentState.STOPPED, client.snapshot.first().agents.single { it.sessionId == sessionId }.state)
+        // The report never came: the agent was interrupted before it answered Orca, so it writes nothing.
+        assertEquals(1, opened(client, sessionId).size)
+    }
+
+    @Test
     fun `restarting a stopped agent puts it to work`() = runTest {
         val client = client(this)
 
@@ -162,6 +219,14 @@ class DemoOrcaClientTest {
         val changes = client.changes("nw-main").first()
 
         assertEquals(listOf("README.md"), changes.map { it.path })
+    }
+
+    @Test
+    fun `the changes of an unknown worktree are an error, not an empty list`() = runTest {
+        val client = client(this)
+
+        // A worktree the fleet does not hold is a caller's bug, as an unknown agent is: no silent empty.
+        assertThrows(IllegalArgumentException::class.java) { client.changes("no-such-worktree") }
     }
 
     private fun client(scope: CoroutineScope): DemoOrcaClient = DemoOrcaClient(scope, clock = { now })
@@ -185,3 +250,4 @@ class DemoOrcaClientTest {
         return events
     }
 }
+
