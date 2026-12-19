@@ -43,7 +43,12 @@ import okhttp3.mockwebserver.MockWebServer
 
 class FakeOrcaServer(
     private val desktopKeyPair: X25519KeyPair,
-    private val recorded: Map<String, JsonObject>
+    private val recorded: Map<String, JsonObject>,
+    // The scripted subscription streams, by method: every frame answers the subscribe request with
+    // its id, the first at once and the rest after it, as the live host streams a census then the
+    // updates. Hand-written shapes (the D.7 decision): the client re-reads the listings on any of
+    // them, so the frames' contents carry no weight beyond their arrival.
+    private val streams: Map<String, List<JsonObject>> = emptyMap()
 ) {
     private val server = MockWebServer()
     private val json = Json { ignoreUnknownKeys = true }
@@ -52,11 +57,19 @@ class FakeOrcaServer(
     // response names: a later connection signs in with one of them.
     private val registeredDeviceKeys = mutableMapOf<String, String>()
 
+    // The live connections, for the test drop: a reconnect test needs the host to close a socket
+    // while the server stays up, which a stop() cannot do.
+    private val activeConnections = mutableListOf<Connection>()
+
+    private val requestCounts = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicInteger>()
+
     val desktopPublicKeyB64: String = Base64.getEncoder().encodeToString(desktopKeyPair.publicKey)
 
     fun start(connections: Int): String {
         repeat(connections) {
-            server.enqueue(MockResponse().withWebSocketUpgrade(Connection()))
+            val connection = Connection()
+            activeConnections += connection
+            server.enqueue(MockResponse().withWebSocketUpgrade(connection))
         }
         server.start()
         return "ws://127.0.0.1:${server.port}/"
@@ -66,10 +79,21 @@ class FakeOrcaServer(
         server.shutdown()
     }
 
+    // Close every live connection the server still holds, leaving the server up: the client sees a
+    // closing socket and reconnects onto the next enqueued upgrade.
+    fun dropConnections() {
+        activeConnections.forEach { it.webSocket?.close(1001, "the test drops the connection") }
+    }
+
+    fun requestCount(method: String): Int =
+        requestCounts[method]?.get() ?: 0
+
     private inner class Connection : WebSocketListener() {
         private var session: Session? = null
+        var webSocket: WebSocket? = null
 
         override fun onMessage(webSocket: WebSocket, text: String) {
+            this.webSocket = webSocket
             val current = session
             if (current == null) {
                 handleHello(webSocket, text)
@@ -206,6 +230,17 @@ class FakeOrcaServer(
             val method = request["method"]?.jsonPrimitive?.content
             if (id == null || method == null) {
                 webSocket.close(4001, "Invalid request")
+                return
+            }
+            requestCounts.computeIfAbsent(method) { java.util.concurrent.atomic.AtomicInteger() }.incrementAndGet()
+            val stream = streams[method]
+            if (stream != null) {
+                // A subscription: every scripted frame answers with the request id, marked streaming
+                // as the live host marks them (docs/PROTOCOL.md section 4).
+                for (frame in stream) {
+                    val response = RpcResponse(id = id, ok = true, result = frame, streaming = true)
+                    sealAndSend(webSocket, session, json.encodeToString(response))
+                }
                 return
             }
             val result = recorded[method]
