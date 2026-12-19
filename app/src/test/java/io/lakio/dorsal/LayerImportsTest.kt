@@ -2,6 +2,7 @@ package io.lakio.dorsal
 
 import java.io.File
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
@@ -83,6 +84,16 @@ class LayerImportsTest {
             "import io.lakio.dorsal.AppContainer",
         )
         assertEquals(expected, found)
+    }
+
+    @Test
+    fun `the ui partition pins the view-model and screen selectors`() {
+        // A typo in a selector would silently unguard the view models: they would fall to the
+        // lenient screen rule and the guard would stay green. These pin the two predicates.
+        assertTrue(viewModels(File("DashboardViewModel.kt")))
+        assertFalse(viewModels(File("DashboardScreen.kt")))
+        assertTrue(screens(File("DashboardScreen.kt")))
+        assertFalse(screens(File("DashboardViewModel.kt")))
     }
 
     // One rule per source subset: the directory to scan, which files of it the rule governs, and
