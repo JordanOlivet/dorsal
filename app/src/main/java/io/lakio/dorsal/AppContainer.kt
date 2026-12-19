@@ -22,13 +22,13 @@ import java.io.File
  */
 class AppContainer(context: Context) {
 
-    val settings: SettingsStore = SettingsStore(File(context.filesDir, SETTINGS_FILE))
-
     val scope: CoroutineScope = CoroutineScope(
         SupervisorJob() + Dispatchers.Default + CoroutineExceptionHandler { _, error ->
             Log.e(TAG, "a background coroutine failed", error)
         },
     )
+
+    val settings: SettingsStore = SettingsStore(File(context.filesDir, SETTINGS_FILE), scope)
 
     val orcaClient: OrcaClient = DemoOrcaClient(scope)
 

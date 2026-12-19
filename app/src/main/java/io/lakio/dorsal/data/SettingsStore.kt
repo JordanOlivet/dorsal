@@ -1,9 +1,11 @@
 package io.lakio.dorsal.data
 
 import android.util.Log
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.File
@@ -33,7 +35,7 @@ data class ProjectDefaults(
 
 enum class ThemeModeSetting { SYSTEM, LIGHT, DARK }
 
-class SettingsStore(private val file: File) {
+class SettingsStore(private val file: File, private val scope: CoroutineScope) {
 
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -44,11 +46,14 @@ class SettingsStore(private val file: File) {
 
     fun update(transform: (AppSettings) -> AppSettings) {
         val updated = transform(mutable.value)
-        // A write that fails is logged, not swallowed: the change stands in memory until the relaunch,
-        // and the log says so instead of leaving the loss silent.
-        runCatching { file.writeText(json.encodeToString(AppSettings.serializer(), updated)) }
-            .onFailure { Log.w(TAG, "the settings could not be written; the change lives until the relaunch", it) }
         mutable.value = updated
+        // The write runs on the scope, off the caller thread (the R-1.4 review remark): a write that
+        // fails is logged, not swallowed — the change stands in memory until the relaunch, and the
+        // log says so instead of leaving the loss silent.
+        scope.launch {
+            runCatching { file.writeText(json.encodeToString(AppSettings.serializer(), updated)) }
+                .onFailure { Log.w(TAG, "the settings could not be written; the change lives until the relaunch", it) }
+        }
     }
 
     /** A missing file is the first launch, not a failure; a file that will not parse is, and is logged. */
