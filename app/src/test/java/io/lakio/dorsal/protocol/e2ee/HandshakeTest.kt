@@ -94,11 +94,11 @@ class HandshakeTest {
         val secret = ByteArray(32) { 7 }
         val publicKey = Ed25519PrivateKeyParameters(secret).generatePublicKey().encoded
         val hash = ByteArray(32) { 6 }
-        val proof = deviceProof(hash, secret)
-        assertTrue(verifyDeviceProof(hash, publicKey, proof))
+        val proof = deviceProof(hash, secret, "auth")
+        assertTrue(verifyDeviceProof(hash, publicKey, proof, "auth"))
         // A foreign key is another valid curve point, not a malformed byte string.
         val foreignKey = Ed25519PrivateKeyParameters(ByteArray(32) { 8 }).generatePublicKey().encoded
-        assertTrue(!verifyDeviceProof(hash, foreignKey, proof))
+        assertTrue(!verifyDeviceProof(hash, foreignKey, proof, "auth"))
     }
 
     @Test
