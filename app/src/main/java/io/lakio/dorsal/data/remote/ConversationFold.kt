@@ -109,6 +109,7 @@ class ConversationFold(private val log: (String) -> Unit = {}) {
             val id = element.jsonPrimitive.content
             if (itemsById.remove(id) != null) {
                 revisionById.remove(id)
+                questionOptions.remove(id)
                 events += ConversationEvent.Removed(id)
             }
         }

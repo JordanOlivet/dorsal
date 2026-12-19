@@ -54,7 +54,10 @@ fun QrScan(onCode: (String) -> Unit, modifier: Modifier = Modifier) {
             Thread(runnable, "qr-analysis").apply { isDaemon = true }
         }
     }
-    DisposableEffect(analysisExecutor, cameraProvider) {
+    // Keyed on the executor alone: keying on the provider would fire this onDispose when the
+    // async bind sets it, unbinding the camera and shutting the executor mid-scan. The provider
+    // reads live at dispose, when the sheet really leaves the composition.
+    DisposableEffect(analysisExecutor) {
         onDispose {
             cameraProvider?.unbindAll()
             analysisExecutor.shutdown()

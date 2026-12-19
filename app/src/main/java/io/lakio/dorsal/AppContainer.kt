@@ -89,8 +89,8 @@ class AppContainer(
     }
 
     // An instance named by its endpoint carries slashes and colons: the cache file keeps only the
-    // safe characters, so the path always stands under the private files and two instances never
-    // share one cache.
+    // safe characters, so the path always stands under the private files. Two ids differing only
+    // in the sanitized characters would share one cache — endpoints and device ids do not.
     internal fun cacheFileFor(instanceId: String): File =
         File(filesDir, "snapshot-" + instanceId.replace(Regex("[^A-Za-z0-9._-]"), "_") + ".json")
 

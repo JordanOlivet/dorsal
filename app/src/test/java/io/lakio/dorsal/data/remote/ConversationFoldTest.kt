@@ -77,6 +77,18 @@ class ConversationFoldTest {
     }
 
     @Test
+    fun `a batch removal forgets the question options of the item it removes`() {
+        apply(
+            """{"type":"snapshot","sessionId":"s1","fence":1,"page":{"sessionId":"s1","epoch":"e1","direction":"tail","items":[{"itemId":"q9","revision":1,"sequence":1,"observedAt":1,"body":{"kind":"question","question":"Which branch?","options":[{"id":"opt-main","label":"main"},{"id":"opt-dev","label":"dev"}],"resolution":{"state":"pending","selectedOptionId":null,"resolvedBy":null,"resolvedAt":null}}}],"window":{"oldest":null,"newest":null,"nextCursor":{}},"hasOlder":false,"hasNewer":false}}"""
+        )
+        assertEquals("opt-main", fold.questionOptionId("q9", "main"))
+        apply(
+            """{"type":"batch","sessionId":"s1","batch":{"cursor":{},"items":[],"removedItemIds":["q9"],"submissions":[]}}"""
+        )
+        assertEquals("main", fold.questionOptionId("q9", "main"))
+    }
+
+    @Test
     fun `an end frame ends the fold`() {
         assertFalse(fold.ended)
         apply("""{"type":"end"}""")
