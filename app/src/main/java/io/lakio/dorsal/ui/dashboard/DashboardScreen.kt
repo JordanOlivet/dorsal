@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -65,6 +66,7 @@ fun DashboardScreen(
     onQueryChange: (String) -> Unit,
     onToggleStateGroup: (Set<AgentState>) -> Unit,
     onSetProject: (String?) -> Unit,
+    onOpenApprovals: () -> Unit,
     onOpenProject: (String) -> Unit,
     onOpenAgent: (String) -> Unit,
 ) {
@@ -85,6 +87,9 @@ fun DashboardScreen(
                     actions = {
                         IconButton(onClick = { scope.launch { drawerState.open() } }) {
                             Icon(imageVector = Icons.Filled.Search, contentDescription = "Open the conversations")
+                        }
+                        IconButton(onClick = onOpenApprovals) {
+                            Icon(imageVector = Icons.Filled.Check, contentDescription = "Approvals")
                         }
                         IconButton(onClick = { showSelector = true }) {
                             Icon(imageVector = Icons.AutoMirrored.Filled.List, contentDescription = "Choose the project")

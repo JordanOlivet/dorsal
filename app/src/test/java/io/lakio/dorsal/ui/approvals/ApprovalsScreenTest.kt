@@ -1,0 +1,112 @@
+package io.lakio.dorsal.ui.approvals
+
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import io.lakio.dorsal.domain.Agent
+import io.lakio.dorsal.domain.AgentKind
+import io.lakio.dorsal.domain.AgentState
+import io.lakio.dorsal.domain.Approval
+import io.lakio.dorsal.domain.ApprovalIntent
+import io.lakio.dorsal.domain.ApprovalItem
+import io.lakio.dorsal.domain.ApprovalKind
+import io.lakio.dorsal.domain.ApprovalOption
+import io.lakio.dorsal.domain.Project
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+/** The approvals screen (docs/SPEC.md, screen 7): answered in place, quick replies for a terminal. */
+@RunWith(RobolectricTestRunner::class)
+class ApprovalsScreenTest {
+
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    private val sent = mutableListOf<Pair<String, String>>()
+    private val approvals = mutableListOf<Pair<String, ApprovalIntent>>()
+
+    @Test
+    fun `the approvals answer in place and the terminal agent its quick replies`() {
+        setScreen()
+
+        composeRule.onNodeWithText("one • Work on t1").assertIsDisplayed()
+        composeRule.onNodeWithText("Yes").performClick()
+        assertEquals(listOf("t1" to "Yes"), sent)
+
+        composeRule.onNodeWithText("Allow once").performClick()
+        assertEquals(listOf("ap1" to ApprovalIntent.ALLOW_ONCE), approvals)
+    }
+
+    @Test
+    fun `an empty list says nothing needs you`() {
+        composeRule.setContent {
+            ApprovalsScreen(
+                state = ApprovalsState(entries = emptyList()),
+                onRespondApproval = { _, _, _ -> },
+                onRespondQuestion = { _, _, _ -> },
+                onSend = { _, _ -> },
+                onOpenAgent = {},
+                onBack = {},
+            )
+        }
+
+        composeRule.onNodeWithText("Nothing needs you.").assertIsDisplayed()
+    }
+
+    private fun setScreen() {
+        composeRule.setContent {
+            ApprovalsScreen(
+                state = ApprovalsState(
+                    entries = listOf(
+                        ApprovalEntry(
+                            agent = agent("t1", AgentKind.TERMINAL, AgentState.NEEDS_REPLY),
+                            project = project(),
+                            pending = emptyList(),
+                        ),
+                        ApprovalEntry(
+                            agent = agent("c1", AgentKind.CHAT, AgentState.NEEDS_APPROVAL),
+                            project = project(),
+                            pending = listOf(
+                                ApprovalItem(
+                                    id = "ap1",
+                                    at = 0L,
+                                    approval = Approval(
+                                        agentSessionId = "c1",
+                                        kind = ApprovalKind.SHELL_COMMAND,
+                                        title = "Run the suite",
+                                        detail = "npm test",
+                                        options = listOf(ApprovalOption("o1", "Allow once", ApprovalIntent.ALLOW_ONCE)),
+                                    ),
+                                    answeredWith = null,
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+                onRespondApproval = { _, id, intent -> approvals += id to intent },
+                onRespondQuestion = { _, _, _ -> },
+                onSend = { agentId, text -> sent += agentId to text },
+                onOpenAgent = {},
+                onBack = {},
+            )
+        }
+    }
+
+    private fun project() = Project("p1", "one", null, "main", "#2E7D32", null, false, false)
+
+    private fun agent(id: String, kind: AgentKind, state: AgentState) = Agent(
+        sessionId = id,
+        worktreeId = "w1",
+        kind = kind,
+        agentType = "claude",
+        model = null,
+        title = "Work on $id",
+        state = state,
+        updatedAt = 0L,
+        lastMessage = null,
+    )
+}

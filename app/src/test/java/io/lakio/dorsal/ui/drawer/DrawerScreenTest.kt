@@ -54,6 +54,7 @@ class DrawerScreenTest {
                 onQueryChange = {},
                 onToggleStateGroup = {},
                 onSetProject = {},
+                onOpenApprovals = {},
                 onOpenProject = {},
                 onOpenAgent = {},
             )
