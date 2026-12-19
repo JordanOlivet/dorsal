@@ -1,10 +1,7 @@
 package io.lakio.dorsal.ui.settings
 
-import android.Manifest
-import android.app.Activity
 import android.app.NotificationManager
 import android.os.Build
-import android.util.Log
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -36,7 +33,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
-import androidx.core.app.ActivityCompat
 import io.lakio.dorsal.data.ThemeModeSetting
 import io.lakio.dorsal.domain.Instance
 
@@ -52,6 +48,7 @@ fun SettingsScreen(
     onSetSource: (String?) -> Unit,
     onSetProjectNotifications: (String, Boolean) -> Unit,
     onSetBackgroundConnection: (Boolean) -> Unit,
+    onRequestNotifications: () -> Unit,
     onAddInstance: () -> Unit,
     onRenameInstance: (String, String) -> Unit,
     onRemoveInstance: (String) -> Unit,
@@ -139,18 +136,7 @@ fun SettingsScreen(
                     )
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                         Button(
-                            onClick = {
-                                val activity = context as? Activity
-                                if (activity != null) {
-                                    ActivityCompat.requestPermissions(
-                                        activity,
-                                        arrayOf(Manifest.permission.POST_NOTIFICATIONS),
-                                        REQUEST_NOTIFICATIONS,
-                                    )
-                                } else {
-                                    Log.w(TAG, "the settings cannot ask for the notification permission without an activity")
-                                }
-                            },
+                            onClick = onRequestNotifications,
                             modifier = Modifier.testTag("grantNotifications"),
                         ) {
                             Text(text = "Grant")
@@ -280,6 +266,3 @@ private fun ThemeModeSetting.label(): String = when (this) {
     ThemeModeSetting.LIGHT -> "Light"
     ThemeModeSetting.DARK -> "Dark"
 }
-
-private const val TAG = "SettingsScreen"
-private const val REQUEST_NOTIFICATIONS = 41

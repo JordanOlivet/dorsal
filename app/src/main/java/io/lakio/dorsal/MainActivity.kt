@@ -1,6 +1,7 @@
 package io.lakio.dorsal
 
 import android.content.Intent
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -9,6 +10,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import io.lakio.dorsal.data.ThemeModeSetting
 import io.lakio.dorsal.ui.DorsalApp
 
 class MainActivity : ComponentActivity() {
@@ -25,6 +27,20 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // The launch window follows the theme the app actually runs, not the system's night alone:
+        // a forced light theme on a dark phone would flash dark without this (R-1.6 review). The
+        // theme's own night variant still stands for the starting window before the activity.
+        val themeMode = (application as DorsalApplication).container.settings.settings.value.themeMode
+        val systemDark =
+            (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        val dark = when (themeMode) {
+            ThemeModeSetting.LIGHT -> false
+            ThemeModeSetting.DARK -> true
+            ThemeModeSetting.SYSTEM -> systemDark
+        }
+        window.decorView.setBackgroundColor(
+            getColor(if (dark) R.color.window_background_dark else R.color.window_background_light),
+        )
         deepLink = intent?.data
         tap = tapFromIntent(intent)
         val container = (application as DorsalApplication).container
