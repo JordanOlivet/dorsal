@@ -8,6 +8,8 @@ import io.lakio.dorsal.data.FleetRepository
 import io.lakio.dorsal.domain.Agent
 import io.lakio.dorsal.domain.AgentFilter
 import io.lakio.dorsal.domain.AgentState
+import io.lakio.dorsal.domain.Connection
+import io.lakio.dorsal.domain.ConnectionState
 import io.lakio.dorsal.domain.FleetCounters
 import io.lakio.dorsal.domain.FleetSnapshot
 import io.lakio.dorsal.domain.Project
@@ -21,12 +23,14 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 
 /** The dashboard's screen state (docs/SPEC.md, screen 2): the global counters, the sections, the
- * selector's rows and the filter the chips and the sheet drive. */
+ * selector's rows, the filter the chips and the sheet drive, and the connection the indicator
+ * shows (E.10). */
 data class DashboardState(
     val counters: FleetCounters,
     val sections: List<ProjectSection>,
     val projectRows: List<ProjectRow>,
     val filter: AgentFilter,
+    val connection: Connection = Connection(ConnectionState.CONNECTING),
 )
 
 /** One project's section: the project and the agents of its worktrees the filter keeps. */
@@ -40,12 +44,13 @@ class DashboardViewModel(private val fleet: FleetRepository) : ViewModel() {
 
     private val filter = MutableStateFlow(AgentFilter())
 
-    val state: StateFlow<DashboardState> = combine(fleet.snapshot, filter) { snapshot, current ->
+    val state: StateFlow<DashboardState> = combine(fleet.snapshot, fleet.connection, filter) { snapshot, connection, current ->
         DashboardState(
             counters = snapshot.counters(),
             sections = sectionsOf(snapshot, current),
             projectRows = rowsOf(snapshot),
             filter = current,
+            connection = connection,
         )
     }.stateIn(
         scope = viewModelScope,

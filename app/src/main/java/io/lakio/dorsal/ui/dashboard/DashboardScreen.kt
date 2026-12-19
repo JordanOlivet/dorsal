@@ -39,10 +39,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.lakio.dorsal.domain.Agent
 import io.lakio.dorsal.domain.AgentState
+import io.lakio.dorsal.domain.Connection
+import io.lakio.dorsal.domain.ConnectionState
 import io.lakio.dorsal.domain.FleetCounters
 import io.lakio.dorsal.ui.components.stateLabel
 import io.lakio.dorsal.ui.drawer.DrawerPanel
@@ -88,6 +91,7 @@ fun DashboardScreen(
                 TopAppBar(
                     title = { Text(text = "Dorsal") },
                     actions = {
+                        ConnectionIndicator(state.connection)
                         IconButton(onClick = { scope.launch { drawerState.open() } }) {
                             Icon(imageVector = Icons.Filled.Search, contentDescription = "Open the conversations")
                         }
@@ -287,6 +291,31 @@ private fun stateTint(state: AgentState): Color = when (state) {
     AgentState.DONE -> Color(0xFF2E7D32)
     AgentState.ERROR -> Color(0xFFC62828)
     AgentState.STOPPED -> Color(0xFF616161)
+}
+
+/** The connection indicator (E.10): a coloured dot and the state's word in the top bar — a state
+ * is never told by colour alone, as every badge of the screen. */
+@Composable
+private fun ConnectionIndicator(connection: Connection) {
+    val tint = when (connection.state) {
+        ConnectionState.CONNECTED -> MaterialTheme.colorScheme.primary
+        ConnectionState.CONNECTING, ConnectionState.RECONNECTING -> MaterialTheme.colorScheme.tertiary
+        ConnectionState.FAILED -> MaterialTheme.colorScheme.error
+    }
+    val label = when (connection.state) {
+        ConnectionState.CONNECTED -> "Connected"
+        ConnectionState.CONNECTING -> "Connecting"
+        ConnectionState.RECONNECTING -> "Reconnecting"
+        ConnectionState.FAILED -> "Disconnected"
+    }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier.padding(end = 8.dp).testTag("connectionIndicator"),
+    ) {
+        Box(modifier = Modifier.size(8.dp).background(tint, CircleShape))
+        Text(text = label, style = MaterialTheme.typography.labelSmall)
+    }
 }
 
 /** The dashboard's "time since the last change", at the composition's clock. */

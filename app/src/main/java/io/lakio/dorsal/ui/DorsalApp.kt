@@ -1,13 +1,20 @@
 package io.lakio.dorsal.ui
 
+import android.net.Uri
+import android.util.Log
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import io.lakio.dorsal.AppContainer
+import io.lakio.dorsal.data.PairOutcome
 import io.lakio.dorsal.ui.addproject.AddProjectScreen
 import io.lakio.dorsal.ui.addproject.AddProjectViewModel
 import io.lakio.dorsal.ui.approvals.ApprovalsScreen
@@ -22,6 +29,7 @@ import io.lakio.dorsal.ui.dashboard.DashboardViewModel
 import io.lakio.dorsal.ui.navigation.DorsalDestinations
 import io.lakio.dorsal.ui.launch.LaunchScreen
 import io.lakio.dorsal.ui.launch.LaunchViewModel
+import io.lakio.dorsal.ui.pairing.PairingSheet
 import io.lakio.dorsal.ui.project.ProjectScreen
 import io.lakio.dorsal.ui.project.ProjectViewModel
 import io.lakio.dorsal.ui.settings.SettingsScreen
@@ -31,12 +39,17 @@ import io.lakio.dorsal.ui.welcome.WelcomeScreen
 
 /**
  * The app's root composable: the navigation graph of docs/SPEC.md "Screens", started on the welcome
- * until the demo is accepted. The destinations without their screen yet hold a placeholder, so the
- * graph compiles and the app navigates while the screens land one commit at a time (R-1.4).
+ * until the demo is accepted. The pairing sheet (E.10) rides above the graph — the welcome and the
+ * settings both open it — and a pairing link that arrives from outside pairs on the spot.
  */
 @Composable
-fun DorsalApp(container: AppContainer) {
+fun DorsalApp(
+    container: AppContainer,
+    deepLink: Uri? = null,
+    onDeepLinkHandled: () -> Unit = {},
+) {
     val settings by container.settings.settings.collectAsState()
+    var showPairing by remember { mutableStateOf(false) }
     DorsalTheme(themeMode = settings.themeMode) {
         val navController = rememberNavController()
         val start = if (settings.demoAccepted) {
@@ -44,6 +57,21 @@ fun DorsalApp(container: AppContainer) {
         } else {
             DorsalDestinations.WELCOME
         }
+
+        // A pairing link handed over by an orca://pair VIEW intent (E.10): pair it and go to the
+        // fleet, or log why it will not pair — the sheet cannot show its error from here.
+        LaunchedEffect(deepLink) {
+            val link = deepLink ?: return@LaunchedEffect
+            when (val outcome = container.pairing.pair(link.toString())) {
+                is PairOutcome.Paired -> navController.navigate(DorsalDestinations.DASHBOARD) {
+                    popUpTo(DorsalDestinations.WELCOME) { inclusive = true }
+                    launchSingleTop = true
+                }
+                is PairOutcome.NotPaired -> Log.w(TAG, "the orca://pair link will not pair: ${outcome.reason}")
+            }
+            onDeepLinkHandled()
+        }
+
         NavHost(navController = navController, startDestination = start) {
             composable(DorsalDestinations.WELCOME) {
                 WelcomeScreen(
@@ -53,6 +81,7 @@ fun DorsalApp(container: AppContainer) {
                             popUpTo(DorsalDestinations.WELCOME) { inclusive = true }
                         }
                     },
+                    onPair = { showPairing = true },
                 )
             }
             composable(DorsalDestinations.DASHBOARD) {
@@ -161,15 +190,37 @@ fun DorsalApp(container: AppContainer) {
                 )
             }
             composable(DorsalDestinations.SETTINGS) {
-                val settingsViewModel: SettingsViewModel = viewModel(factory = SettingsViewModel.factory(container.settings))
+                val settingsViewModel: SettingsViewModel = viewModel(
+                    factory = SettingsViewModel.factory(container.settings, container.instances),
+                )
                 val state by settingsViewModel.state.collectAsState()
                 SettingsScreen(
                     state = state,
                     onSetThemeMode = settingsViewModel::setThemeMode,
+                    onSetSource = settingsViewModel::setSource,
+                    onAddInstance = { showPairing = true },
+                    onRenameInstance = settingsViewModel::renameInstance,
+                    onRemoveInstance = settingsViewModel::removeInstance,
                     onOpenAddProject = { navController.navigate(DorsalDestinations.ADD_PROJECT) },
                     onBack = { navController.popBackStack() },
                 )
             }
         }
+
+        if (showPairing) {
+            PairingSheet(
+                onPair = container.pairing::pair,
+                onPaired = {
+                    showPairing = false
+                    navController.navigate(DorsalDestinations.DASHBOARD) {
+                        popUpTo(DorsalDestinations.WELCOME) { inclusive = true }
+                        launchSingleTop = true
+                    }
+                },
+                onDismiss = { showPairing = false },
+            )
+        }
     }
 }
+
+private const val TAG = "DorsalApp"

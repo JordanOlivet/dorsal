@@ -15,24 +15,35 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
-import io.lakio.dorsal.data.AppSettings
 import io.lakio.dorsal.data.ThemeModeSetting
+import io.lakio.dorsal.domain.Instance
 
-// The settings screen (docs/SPEC.md, screen 11): the instances, the source, the notifications and
-// the theme. The paired instance and the background connection wait for the network client (R-1.5)
-// and the notifications for R-1.6; what is here works against the demo today.
+// The settings screen (docs/SPEC.md, screen 11): the theme, the source the fleet comes from, the
+// saved instances and the projects. The pairing sheet opens from here and from the welcome (E.10);
+// the notifications wait for R-1.6.
 
 /** The settings screen; every intent goes back to the view model that holds the settings. */
 @Composable
 fun SettingsScreen(
-    state: AppSettings,
+    state: SettingsScreenState,
     onSetThemeMode: (ThemeModeSetting) -> Unit,
+    onSetSource: (String?) -> Unit,
+    onAddInstance: () -> Unit,
+    onRenameInstance: (String, String) -> Unit,
+    onRemoveInstance: (String) -> Unit,
     onOpenAddProject: () -> Unit,
     onBack: () -> Unit,
 ) {
@@ -60,7 +71,7 @@ fun SettingsScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ThemeModeSetting.entries.forEach { mode ->
                         FilterChip(
-                            selected = state.themeMode == mode,
+                            selected = state.settings.themeMode == mode,
                             onClick = { onSetThemeMode(mode) },
                             label = { Text(text = mode.label()) },
                         )
@@ -68,23 +79,42 @@ fun SettingsScreen(
                 }
             }
             Section(title = "Source") {
-                Text(text = "Demo mode", style = MaterialTheme.typography.bodyMedium)
-                Text(
-                    text = "A paired Orca host comes with the network client; until then the demo fleet is the source.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = state.settings.activeSource == null,
+                        onClick = { onSetSource(null) },
+                        label = { Text(text = "Demo") },
+                        modifier = Modifier.testTag("sourceDemo"),
+                    )
+                    state.instances.forEach { instance ->
+                        FilterChip(
+                            selected = state.settings.activeSource == instance.id,
+                            onClick = { onSetSource(instance.id) },
+                            label = { Text(text = instance.name) },
+                            modifier = Modifier.testTag("source-${instance.id}"),
+                        )
+                    }
+                }
             }
             Section(title = "Instances") {
-                Text(
-                    text = "No paired instance yet.",
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                Text(
-                    text = "Pairing arrives with the network client (R-1.5).",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Button(onClick = onAddInstance, modifier = Modifier.testTag("addInstance")) {
+                    Text(text = "Pair with Orca")
+                }
+                if (state.instances.isEmpty()) {
+                    Text(
+                        text = "No paired instance yet.",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+                state.instances.forEach { instance ->
+                    InstanceRow(
+                        instance = instance,
+                        active = state.settings.activeSource == instance.id,
+                        onUse = { onSetSource(instance.id) },
+                        onRename = { name -> onRenameInstance(instance.id, name) },
+                        onRemove = { onRemoveInstance(instance.id) },
+                    )
+                }
             }
             Section(title = "Projects") {
                 Button(onClick = onOpenAddProject) {
@@ -97,6 +127,64 @@ fun SettingsScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+        }
+    }
+}
+
+/** One saved instance: its name and endpoint, with the use, rename and remove actions. */
+@Composable
+private fun InstanceRow(
+    instance: Instance,
+    active: Boolean,
+    onUse: () -> Unit,
+    onRename: (String) -> Unit,
+    onRemove: () -> Unit,
+) {
+    var renaming by remember { mutableStateOf(false) }
+    var name by remember { mutableStateOf(instance.name) }
+    Column(
+        modifier = Modifier.fillMaxWidth().testTag("instance-${instance.id}"),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(
+            text = instance.name + if (active) " (active)" else "",
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        Text(
+            text = instance.endpoint,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (renaming) {
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                label = { Text(text = "Name") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth().testTag("renameField"),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { onRename(name); renaming = false }) {
+                    Text(text = "Save")
+                }
+                TextButton(onClick = { renaming = false; name = instance.name }) {
+                    Text(text = "Cancel")
+                }
+            }
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (!active) {
+                    TextButton(onClick = onUse, modifier = Modifier.testTag("useInstance")) {
+                        Text(text = "Use")
+                    }
+                }
+                TextButton(onClick = { renaming = true }, modifier = Modifier.testTag("renameInstance")) {
+                    Text(text = "Rename")
+                }
+                TextButton(onClick = onRemove, modifier = Modifier.testTag("removeInstance")) {
+                    Text(text = "Remove")
+                }
             }
         }
     }

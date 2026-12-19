@@ -5,6 +5,7 @@ import io.lakio.dorsal.data.AndroidCredentialVault
 import io.lakio.dorsal.data.CredentialVault
 import io.lakio.dorsal.data.FleetRepository
 import io.lakio.dorsal.data.InstanceStore
+import io.lakio.dorsal.data.Pairing
 import io.lakio.dorsal.data.SettingsStore
 import io.lakio.dorsal.data.SnapshotCache
 import io.lakio.dorsal.data.demo.DemoOrcaClient
@@ -49,6 +50,9 @@ class AppContainer(
     val instances: InstanceStore = InstanceStore(File(filesDir, INSTANCES_FILE), scope)
 
     private val credentials: CredentialVault = vault ?: AndroidCredentialVault(File(filesDir, VAULT_FILE), scope)
+
+    /** The pairing of a scanned or pasted link (E.10), shared by the welcome and the settings. */
+    val pairing: Pairing = Pairing(credentials, instances, settings)
 
     private val demo: OrcaClient = DemoOrcaClient(scope)
 
