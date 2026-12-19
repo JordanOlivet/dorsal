@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Orca host speaks its protocol over a ws:// WebSocket: cleartext at the transport layer by
+     design, because the protocol encrypts end to end (ADR-003) and TLS would add nothing to a link
+     that already carries ciphertext. The host is the user's own Orca, on a LAN or Tailscale address
+     that no static config can name, so cleartext is permitted for every domain — which in practice
+     is only the paired host, the app's one network traffic. Android blocks cleartext by default; the
+     R-1.6 device run hit the block on ws://192.168.x.x and the fleet never loaded. -->
+<network-security-config xmlns:tools="http://schemas.android.com/tools">
+    <base-config cleartextTrafficPermitted="true" tools:ignore="InsecureBaseConfiguration" />
+</network-security-config>
