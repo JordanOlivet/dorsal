@@ -10,7 +10,7 @@
   - [x] R-1.4 MVP screens: dashboard, project selector, drawer, project detail, conversation, approvals, agent launch, diff review, add project, settings and instances
   - [x] R-1.8 Layer import guard for `ui`, with the view models (ADR-006)
   - [x] R-1.5 Orca network client: QR pairing, the real protocol, reconnection, switchable in the settings
-  - [ ] R-1.6 Finishing: notifications grouped by project, dark theme, loading/empty/error states, UI tests, self-review, final report
+  - [~] R-1.6 Finishing: notifications grouped by project, dark theme, loading/empty/error states, UI tests, self-review, final report
 - [ ] R-2 The round after R-1: what the network client found it owed
   - [ ] R-2.1 CI actions at their current majors: `actions/checkout`, `astral-sh/setup-uv`
   - [ ] R-2.2 Terminal agents: the transcript, the `terminal.send` handle mapping, the error and stopped states (D.6)
