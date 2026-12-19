@@ -85,9 +85,8 @@ class DemoOrcaClient(
         agent.endedInError = false
         agent.lastMessage = text
         agent.updatedAt = clock()
-        agent.writing = Writing(agent.nextItemId(), REPLY)
         refresh()
-        startWriting(agent)
+        writeNow(agent, Writing(agent.nextItemId(), REPLY))
     }
 
     override suspend fun respondToApproval(agentSessionId: String, approvalItemId: String, intent: ApprovalIntent) {
@@ -138,12 +137,13 @@ class DemoOrcaClient(
         refresh()
         scope.launch {
             delay(LAUNCH_REPORT_MS)
+            // The user may have interrupted it before it reported: a stopped agent does not start work.
+            if (agent.interrupted) return@launch
             agent.reported = OrcaAgentState.WORKING
             agent.lastMessage = "Starting in its worktree."
             agent.updatedAt = clock()
-            agent.writing = Writing(agent.nextItemId(), REPLY)
             refresh()
-            startWriting(agent)
+            writeNow(agent, Writing(agent.nextItemId(), REPLY))
         }
         return sessionId
     }
@@ -166,20 +166,31 @@ class DemoOrcaClient(
         agent.reported = OrcaAgentState.WORKING
         agent.lastMessage = "Restarted."
         agent.updatedAt = clock()
-        agent.writing = Writing(agent.nextItemId(), REPLY)
         refresh()
-        startWriting(agent)
+        writeNow(agent, Writing(agent.nextItemId(), REPLY))
     }
 
     private fun agent(agentSessionId: String): DemoAgent =
         agents[agentSessionId] ?: throw IllegalArgumentException("the demo fleet has no agent $agentSessionId")
 
-    /** An answer puts the agent back to work: the approval or the question is settled. */
+    /** An answer puts the agent back to work: it writes again, so the dashboard shows work being done. */
     private fun resume(agent: DemoAgent) {
         agent.pendingApproval = false
         agent.reported = OrcaAgentState.WORKING
         agent.updatedAt = clock()
         refresh()
+        writeNow(agent, Writing(agent.nextItemId(), REPLY))
+    }
+
+    /**
+     * Starts a new message, cancelling whatever the agent was writing: an agent writes one message at
+     * a time, and a reply sent over a writing under way must not be swallowed by it.
+     */
+    private fun writeNow(agent: DemoAgent, writing: Writing) {
+        agent.writer?.cancel()
+        agent.writer = null
+        agent.writing = writing
+        startWriting(agent)
     }
 
     /** Streams the message the agent is writing, a few characters at a time, into its conversation. */
@@ -202,11 +213,17 @@ class DemoOrcaClient(
         }
     }
 
-    /** The files the agents of a worktree changed, taken from the diffs their conversations carry. */
-    private fun changesOf(worktreeId: String): List<FileChange> =
-        agents.values
+    /**
+     * The files the agents of a worktree changed, taken from the diffs their conversations carry. A
+     * worktree the fleet does not hold is a caller's bug, as an unknown agent is: it throws, rather
+     * than answer an empty list that would read as "no changes waiting".
+     */
+    private fun changesOf(worktreeId: String): List<FileChange> {
+        require(worktrees.any { it.id == worktreeId }) { "the demo fleet has no worktree $worktreeId" }
+        return agents.values
             .filter { it.script.worktreeId == worktreeId }
             .flatMap { agent -> agent.items.filterIsInstance<DiffItem>().map { it.change } }
+    }
 
     private fun refresh() {
         fleet.value = snapshotOf()
