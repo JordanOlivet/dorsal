@@ -5,8 +5,10 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.Context
 import android.content.Intent
 import android.os.IBinder
+import android.util.Log
 
 /**
  * The opt-in foreground service of docs/SPEC.md "Notifications": it keeps the process — and so the
@@ -55,12 +57,24 @@ class FleetWatchService : Service() {
         )
     }
 
-    private companion object {
-        const val CHANNEL_ID = "dorsal-watch"
+    companion object {
+        private const val CHANNEL_ID = "dorsal-watch"
 
         // Stable ids, so the ongoing notification keeps its place across the restarts START_STICKY
         // asks for; the hex reads as the word it stands for.
-        const val NOTIFICATION_ID = 0x444F5253 // "DORS"
-        const val OPEN_REQUEST_CODE = 0x4F50454E // "OPEN"
+        private const val NOTIFICATION_ID = 0x444F5253 // "DORS"
+        private const val OPEN_REQUEST_CODE = 0x4F50454E // "OPEN"
+
+        private const val TAG = "FleetWatchService"
+
+        /** Starts or stops the watch; a failure is logged, the setting stands until the relaunch. */
+        fun setEnabled(context: Context, enabled: Boolean) {
+            val intent = Intent(context, FleetWatchService::class.java)
+            runCatching {
+                if (enabled) context.startForegroundService(intent) else context.stopService(intent)
+            }.onFailure {
+                Log.w(TAG, "the watch service could not be ${if (enabled) "started" else "stopped"}; the setting stands until the relaunch", it)
+            }
+        }
     }
 }

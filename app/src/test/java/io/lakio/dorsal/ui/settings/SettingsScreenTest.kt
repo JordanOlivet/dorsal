@@ -1,7 +1,10 @@
 package io.lakio.dorsal.ui.settings
 
+import android.app.NotificationManager
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -11,14 +14,17 @@ import androidx.compose.ui.text.AnnotatedString
 import io.lakio.dorsal.data.AppSettings
 import io.lakio.dorsal.data.ThemeModeSetting
 import io.lakio.dorsal.domain.Instance
+import io.lakio.dorsal.domain.Project
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 
-/** The settings screen: the theme, the source, the instances and the ways it reaches the rest. */
+/** The settings screen: the theme, the source, the notifications, the instances and the ways it reaches the rest. */
 @RunWith(RobolectricTestRunner::class)
 class SettingsScreenTest {
 
@@ -29,6 +35,8 @@ class SettingsScreenTest {
     private val sources = mutableListOf<String?>()
     private val renames = mutableListOf<Pair<String, String>>()
     private val removals = mutableListOf<String>()
+    private val projectSwitches = mutableListOf<Pair<String, Boolean>>()
+    private val backgroundSwitches = mutableListOf<Boolean>()
     private var addedProjects = 0
     private var addedInstances = 0
 
@@ -84,12 +92,49 @@ class SettingsScreenTest {
         assertEquals(listOf("dev-1"), removals)
     }
 
-    private fun setScreen(settings: AppSettings, instances: List<Instance>) {
+    @Test
+    fun `the background and project switches send their intents`() {
+        setScreen(AppSettings(), emptyList(), listOf(project("p1", "northwind-api")))
+
+        composeRule.onNodeWithTag("backgroundConnection").performScrollTo().performClick()
+        composeRule.onNodeWithTag("notifications-p1").performScrollTo().performClick()
+
+        assertEquals(listOf(true), backgroundSwitches)
+        assertEquals(listOf("p1" to false), projectSwitches)
+    }
+
+    @Test
+    fun `the grant button shows when notifications are off and asks when clicked`() {
+        notificationsEnabled(false)
+        setScreen(AppSettings(), emptyList())
+
+        composeRule.onNodeWithTag("grantNotifications").performScrollTo().assertIsDisplayed().performClick()
+    }
+
+    @Test
+    fun `the grant button stays away when notifications are on`() {
+        notificationsEnabled(true)
+        setScreen(AppSettings(), emptyList())
+
+        assertTrue(
+            "the grant button shows while notifications are on",
+            composeRule.onAllNodesWithTag("grantNotifications").fetchSemanticsNodes().isEmpty(),
+        )
+    }
+
+    private fun notificationsEnabled(enabled: Boolean) {
+        shadowOf(RuntimeEnvironment.getApplication().getSystemService(NotificationManager::class.java))
+            .setNotificationsEnabled(enabled)
+    }
+
+    private fun setScreen(settings: AppSettings, instances: List<Instance>, projects: List<Project> = emptyList()) {
         composeRule.setContent {
             SettingsScreen(
-                state = SettingsScreenState(settings, instances),
+                state = SettingsScreenState(settings, instances, projects),
                 onSetThemeMode = { modes += it },
                 onSetSource = { sources += it },
+                onSetProjectNotifications = { id, enabled -> projectSwitches += id to enabled },
+                onSetBackgroundConnection = { backgroundSwitches += it },
                 onAddInstance = { addedInstances += 1 },
                 onRenameInstance = { id, name -> renames += id to name },
                 onRemoveInstance = { removals += it },
@@ -98,6 +143,9 @@ class SettingsScreenTest {
             )
         }
     }
+
+    private fun project(id: String, name: String) =
+        Project(id, name, "owner/$name", "main", "#2E7D32", null, false, false)
 
     private fun instance(id: String) = Instance(
         id = id,

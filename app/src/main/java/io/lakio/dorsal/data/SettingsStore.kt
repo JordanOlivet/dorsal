@@ -22,6 +22,8 @@ data class AppSettings(
     val themeMode: ThemeModeSetting = ThemeModeSetting.SYSTEM,
     /** The source the fleet comes from (E.9): null is the demo, an instance id a paired host. */
     val activeSource: String? = null,
+    /** Whether Dorsal keeps the Orca connection alive in the background (docs/SPEC.md "Notifications", ADR-009). */
+    val backgroundConnection: Boolean = false,
     /** The projects the selector pins first, Dorsal-side preferences (docs/ARCHITECTURE.md). */
     val pinnedProjectIds: Set<String> = emptySet(),
     /** The per-project defaults and switches, keyed by project id (docs/SPEC.md, screen 5). */

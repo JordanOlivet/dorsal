@@ -1,10 +1,14 @@
 package io.lakio.dorsal.ui.settings
 
+import io.lakio.dorsal.FakeOrcaClient
 import io.lakio.dorsal.data.FakeCredentialVault
+import io.lakio.dorsal.data.FleetRepository
 import io.lakio.dorsal.data.InstanceStore
 import io.lakio.dorsal.data.SettingsStore
 import io.lakio.dorsal.data.ThemeModeSetting
+import io.lakio.dorsal.domain.FleetSnapshot
 import io.lakio.dorsal.domain.Instance
+import io.lakio.dorsal.domain.Project
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -43,6 +47,9 @@ class SettingsViewModelTest {
     private val settings by lazy { SettingsStore(File(folder.root, "settings.json"), scope) }
     private val instances by lazy { InstanceStore(File(folder.root, "instances.json"), scope) }
     private val vault = FakeCredentialVault()
+    private val fake = FakeOrcaClient()
+    private val fleet by lazy { FleetRepository(fake, scope) }
+    private val backgroundChanges = mutableListOf<Boolean>()
 
     @Before
     fun setUp() {
@@ -123,9 +130,41 @@ class SettingsViewModelTest {
         assertNull(vault.token("dev-1"))
     }
 
+    @Test
+    fun `the background switch moves the setting and calls the control`() {
+        val vm = subscribe()
+
+        vm.setBackgroundConnection(true)
+
+        assertEquals(true, vm.state.value.settings.backgroundConnection)
+        assertEquals(listOf(true), backgroundChanges)
+    }
+
+    @Test
+    fun `the project switch moves the project's notification setting`() {
+        val vm = subscribe()
+
+        vm.setProjectNotifications("p1", false)
+
+        assertEquals(false, vm.state.value.settings.projectDefaults["p1"]?.notifications)
+    }
+
+    @Test
+    fun `the state carries the fleet's projects for the notification switches`() {
+        val vm = subscribe()
+
+        fake.fleet.value = FleetSnapshot(
+            projects = listOf(Project("p1", "northwind-api", "harborline/northwind-api", "main", "#2E7D32", null, false, false)),
+            worktrees = emptyList(),
+            agents = emptyList(),
+        )
+
+        assertEquals(listOf("p1"), vm.state.value.projects.map { it.id })
+    }
+
     /** The view model with a collector keeping its state folded. */
     private fun subscribe(): SettingsViewModel {
-        val vm = SettingsViewModel(vault, settings, instances)
+        val vm = SettingsViewModel(vault, settings, instances, fleet) { backgroundChanges += it }
         job = scope.launch { vm.state.collect { } }
         return vm
     }
