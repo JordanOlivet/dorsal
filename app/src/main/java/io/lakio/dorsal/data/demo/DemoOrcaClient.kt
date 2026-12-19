@@ -5,6 +5,8 @@ import io.lakio.dorsal.domain.AgentLaunch
 import io.lakio.dorsal.domain.AgentStates
 import io.lakio.dorsal.domain.ApprovalIntent
 import io.lakio.dorsal.domain.ApprovalItem
+import io.lakio.dorsal.domain.Connection
+import io.lakio.dorsal.domain.ConnectionState
 import io.lakio.dorsal.domain.ConversationEvent
 import io.lakio.dorsal.domain.ConversationItem
 import io.lakio.dorsal.domain.DiffItem
@@ -24,6 +26,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -72,6 +75,9 @@ class DemoOrcaClient(
     private val committed = mutableSetOf<String>()
 
     override val snapshot: Flow<FleetSnapshot> = fleet
+
+    // The demo has no host to lose: it is connected for the whole life of the client (R-1.5).
+    override val connection: StateFlow<Connection> = MutableStateFlow(Connection(ConnectionState.CONNECTED))
 
     override fun conversation(agentSessionId: String): Flow<ConversationEvent> = flow {
         val agent = agent(agentSessionId)

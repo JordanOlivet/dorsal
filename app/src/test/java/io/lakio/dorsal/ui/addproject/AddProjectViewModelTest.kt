@@ -3,6 +3,8 @@ package io.lakio.dorsal.ui.addproject
 import io.lakio.dorsal.data.FleetRepository
 import io.lakio.dorsal.domain.AgentLaunch
 import io.lakio.dorsal.domain.ApprovalIntent
+import io.lakio.dorsal.domain.Connection
+import io.lakio.dorsal.domain.ConnectionState
 import io.lakio.dorsal.domain.ConversationEvent
 import io.lakio.dorsal.domain.FileChange
 import io.lakio.dorsal.domain.FleetSnapshot
@@ -17,6 +19,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -81,6 +84,8 @@ class AddProjectViewModelTest {
             ),
         )
         override val snapshot: Flow<FleetSnapshot> = fleet
+        override val connection: StateFlow<Connection> =
+            MutableStateFlow(Connection(ConnectionState.CONNECTED))
 
         val cloned = mutableListOf<String>()
         override suspend fun cloneProject(url: String): String {
