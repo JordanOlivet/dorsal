@@ -1,0 +1,26 @@
+package io.lakio.dorsal.data
+
+// The test-side credential vault: the Keystore is not on the JVM, so the tests drive the clients
+// with a vault that keeps the secrets in memory (the platform boundary of docs/ARCHITECTURE.md).
+class FakeCredentialVault : CredentialVault {
+
+    private val tokens = mutableMapOf<String, String>()
+    private val deviceKeys = mutableMapOf<String, ByteArray>()
+
+    override fun putToken(instanceId: String, token: String) {
+        tokens[instanceId] = token
+    }
+
+    override fun token(instanceId: String): String? = tokens[instanceId]
+
+    override fun putDeviceKey(instanceId: String, secret: ByteArray) {
+        deviceKeys[instanceId] = secret
+    }
+
+    override fun deviceKey(instanceId: String): ByteArray? = deviceKeys[instanceId]
+
+    override fun remove(instanceId: String) {
+        tokens.remove(instanceId)
+        deviceKeys.remove(instanceId)
+    }
+}
