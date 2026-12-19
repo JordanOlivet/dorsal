@@ -54,3 +54,4 @@ Written in `docs/ARCHITECTURE.md`; the skeleton compiles (R-1.2), the domain and
 - `ANDROID_HOME` is unset here: the build reads `local.properties` (`sdk.dir`, see `local.properties.example`); escape the drive letter's colon (`C\:/...`), or Lint fails on the file. The build compiles against `platforms;android-37.2` (ADR-005): `sdkmanager "platforms;android-37.2"` on a new machine.
 - Robolectric downloads its `android-all` jars at the first test run: the first `testDebugUnitTest` needs the network.
 - Windows: never round-trip source files through Windows PowerShell 5.1 text cmdlets (a UTF-8 BOM or a mangled encoding); use the edit tools or Python. Git Bash rewrites `branch:path` arguments: prefix with `MSYS_NO_PATHCONV=1`.
+- `android.util.Log` is not mocked in plain JVM unit tests: a main class that logs needs its tests under Robolectric (the remote client's integration test is one).
