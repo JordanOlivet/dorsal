@@ -69,6 +69,13 @@ class ProtocolIntegrationTest {
     @Test
     fun `the stack replays the recorded exchanges against the fake orca`() {
         val recordings = loadRecordings()
+        // The fake server answers per method: a method recorded twice must carry the same result,
+        // or the replay would silently answer the second call with the first one's data.
+        for ((method, group) in recordings.groupBy { it.method }) {
+            if (group.size > 1) {
+                assertEquals(1, group.map { it.result }.toSet().size, "the recordings disagree about $method")
+            }
+        }
         val recorded = recordings.associateBy { it.method }.mapValues { it.value.result }
         val desktop = generateX25519KeyPair()
         val server = FakeOrcaServer(desktop, recorded)
