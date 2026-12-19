@@ -13,6 +13,7 @@ import io.lakio.dorsal.domain.FleetSnapshot
 import io.lakio.dorsal.domain.Instance
 import io.lakio.dorsal.domain.InstalledAgent
 import io.lakio.dorsal.domain.OrcaClient
+import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -24,6 +25,8 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 // The remote implementation of OrcaClient (docs/ARCHITECTURE.md): the connection lives in
 // RemoteConnection — the handshake, the auth, the frame router and the replayed subscriptions — and
@@ -120,20 +123,71 @@ class RemoteOrcaClient(
 
     override val installedAgents: Flow<List<InstalledAgent>> = failingFlow("the installed agents")
 
-    override suspend fun send(agentSessionId: String, text: String): Unit = notYet("the sends")
+    // The chat writes (E.7c): each one is a mutation — the envelope around the fields, the refusal
+    // answered inside an ok result thrown as the write's failure. The targets read the fold the
+    // conversation holds: the fence for the envelope, the revision and the option for the field.
+    override suspend fun send(agentSessionId: String, text: String) {
+        mutate(
+            "agentSession.send",
+            SEND_FINGERPRINT,
+            agentSessionId,
+            JsonObject(
+                buildMap {
+                    put(
+                        "body",
+                        JsonObject(
+                            mapOf(
+                                "kind" to JsonPrimitive("message"),
+                                "role" to JsonPrimitive("user"),
+                                "blocks" to JsonArray(
+                                    listOf(
+                                        JsonObject(
+                                            mapOf(
+                                                "type" to JsonPrimitive("text"),
+                                                "text" to JsonPrimitive(text),
+                                            )
+                                        )
+                                    )
+                                ),
+                            )
+                        )
+                    )
+                }
+            ),
+        )
+    }
 
     override suspend fun respondToApproval(
         agentSessionId: String,
         approvalItemId: String,
         intent: ApprovalIntent
-    ): Unit = notYet("the approval answers")
+    ) {
+        val fold = openFold(agentSessionId)
+        val optionId = fold.approvalOptionId(approvalItemId, intent)
+            ?: throw OrcaRemoteException("the approval $approvalItemId offers no option of the intent $intent")
+        mutate(
+            "agentSession.respondToApproval",
+            APPROVAL_FINGERPRINT,
+            agentSessionId,
+            promptFields(fold, approvalItemId, optionId),
+        )
+    }
 
-    override suspend fun respondToQuestion(agentSessionId: String, questionItemId: String, answer: String): Unit =
-        notYet("the question answers")
+    override suspend fun respondToQuestion(agentSessionId: String, questionItemId: String, answer: String) {
+        val fold = openFold(agentSessionId)
+        mutate(
+            "agentSession.respondToQuestion",
+            QUESTION_FINGERPRINT,
+            agentSessionId,
+            promptFields(fold, questionItemId, fold.questionOptionId(questionItemId, answer)),
+        )
+    }
+
+    override suspend fun interrupt(agentSessionId: String) {
+        mutate("agentSession.cancel", "agentSession.cancel", agentSessionId, JsonObject(emptyMap()))
+    }
 
     override suspend fun launch(spec: AgentLaunch): String = notYet("the launches")
-
-    override suspend fun interrupt(agentSessionId: String): Unit = notYet("the interrupts")
 
     override suspend fun restart(agentSessionId: String): Unit = notYet("the restarts")
 
@@ -157,6 +211,51 @@ class RemoteOrcaClient(
         throw OrcaRemoteException("$feature of a paired host lands with the next R-1.5 step")
 
     private fun <T> failingFlow(feature: String): Flow<T> = flow { throw notYet(feature) }
+
+    // The fold a write addresses: the conversation the screens opened, holding the fence, the
+    // revisions and the options the write's fields name.
+    private fun openFold(agentSessionId: String): ConversationFold =
+        folds[agentSessionId]
+            ?: throw OrcaRemoteException("no conversation is open for $agentSessionId; open it before answering")
+
+    // The fields of an approval or a question answer: the item, the revision it waits at, the option.
+    private fun promptFields(fold: ConversationFold, itemId: String, optionId: String): JsonObject {
+        val revision = fold.revisionOf(itemId)
+            ?: throw OrcaRemoteException("the item $itemId is not in the conversation Dorsal holds")
+        return JsonObject(
+            mapOf(
+                "itemId" to JsonPrimitive(itemId),
+                "expectedRevision" to JsonPrimitive(revision),
+                "optionId" to JsonPrimitive(optionId),
+            )
+        )
+    }
+
+    // One structured write: the mutation envelope around the fields, then the refusal the host
+    // answers with inside an ok result — a refusal is the write's failure, not the RPC's.
+    private suspend fun mutate(
+        method: String,
+        fingerprintMethod: String,
+        agentSessionId: String,
+        fields: JsonObject,
+    ) {
+        val result = host.call(
+            method,
+            mutationParams(
+                fingerprintMethod,
+                agentSessionId,
+                UUID.randomUUID().toString(),
+                folds[agentSessionId]?.fence,
+                fields,
+            )
+        )
+        if (result["ok"]?.jsonPrimitive?.content == "false") {
+            val refusal = result["refusal"]?.jsonObject
+            throw OrcaRemoteException(
+                refusal?.string("message") ?: refusal?.string("code") ?: "$method was refused"
+            )
+        }
+    }
 
     private suspend fun foldQuietly() {
         try {
@@ -184,6 +283,13 @@ class RemoteOrcaClient(
 
     private companion object {
         const val TAG = "RemoteOrcaClient"
+
+        // The fingerprint method names the host computes the payload fingerprint with: the RPC name
+        // for the send and the cancel, the domain name for the two answers (docs/PROTOCOL.md
+        // section 7, the Orca sources).
+        const val SEND_FINGERPRINT = "agentSession.send"
+        const val APPROVAL_FINGERPRINT = "agentSession.respondTo:approval"
+        const val QUESTION_FINGERPRINT = "agentSession.respondTo:question"
     }
 }
 
