@@ -102,6 +102,19 @@ class HandshakeTest {
     }
 
     @Test
+    fun `a proof of one purpose does not verify under the other`() {
+        val secret = ByteArray(32) { 7 }
+        val publicKey = Ed25519PrivateKeyParameters(secret).generatePublicKey().encoded
+        val hash = ByteArray(32) { 6 }
+        // The purpose rides inside the signed prefix (device-key-proof.ts): a register proof cannot
+        // sign in as an auth, and an auth proof cannot register a key.
+        val registerProof = deviceProof(hash, secret, "register")
+        assertTrue(verifyDeviceProof(hash, publicKey, registerProof, "register"))
+        assertTrue(!verifyDeviceProof(hash, publicKey, registerProof, "auth"))
+        assertTrue(!verifyDeviceProof(hash, publicKey, deviceProof(hash, secret, "auth"), "register"))
+    }
+
+    @Test
     fun `authenticated matches only its own transcript hash`() {
         val hash = ByteArray(32) { 6 }
         val wire = E2EEAuthenticatedWire("e2ee_authenticated", 2, encoder.encodeToString(hash))
