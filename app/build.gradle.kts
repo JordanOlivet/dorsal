@@ -64,6 +64,9 @@ dependencies {
     testImplementation(libs.junit4)
     testRuntimeOnly(libs.junit.vintage.engine)
     testImplementation(libs.robolectric)
+    // The integration level (ADR-007): an in-process fake Orca server replays the recorded
+    // exchanges to the protocol stack in CI, with no device and no live Orca.
+    testImplementation(libs.mockwebserver)
     testImplementation(platform(libs.compose.bom))
     testImplementation(libs.compose.ui.test.junit4)
     debugImplementation(libs.compose.ui.test.manifest)
