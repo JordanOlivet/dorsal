@@ -32,6 +32,9 @@ BASELINE = "ratchet-baseline.txt"
 # any file, so a pathspec may wait for its first file. The check and the update share this list,
 # so an update never drops an entry it no longer matches.
 SOURCE_PATHSPECS = ["*.kt", "*.kts", "*.gradle", "*.toml", "*.properties", "*.xml", "*.py", "*.sh", "*.bat", "*.yml", "*.yaml"]
+# The Markdown docs are held to the white space hygiene only, not to the line threshold: the
+# project skills under .claude/ are excluded, kept in their own workflow rather than the docs one.
+DOC_PATHSPECS = ["*.md", ":(exclude).claude/**"]
 # Static analysis of the Python tools (ADR-002), its files in ruff.toml. Pinned: a newer ruff
 # can add rules that fail the check. The Kotlin code's is Android Lint, in the Gradle build.
 RUFF = ["uvx", "ruff@0.17.6"]
@@ -43,7 +46,7 @@ ANDROID_TASKS = ["assembleDebug", "testDebugUnitTest", "lintDebug", "--console=p
 STEPS: list[tuple[str, list[str]]] = [
     ("file sizes", [*RATCHET, "sizes", "--baseline", BASELINE, *SOURCE_PATHSPECS]),
     ("ADR numbers", [*RATCHET, "adr", "docs/adr"]),
-    ("white space", [*RATCHET, "whitespace", *SOURCE_PATHSPECS]),
+    ("white space", [*RATCHET, "whitespace", *SOURCE_PATHSPECS, *DOC_PATHSPECS]),
     ("roadmap", [*RATCHET, "roadmap", "docs/ROADMAP.md"]),
     ("Python analysis", [*RUFF, "check", "."]),
     ("Android build, tests and lint", [GRADLEW, *ANDROID_TASKS]),
