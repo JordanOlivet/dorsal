@@ -27,6 +27,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import io.lakio.dorsal.domain.AgentKind
 import io.lakio.dorsal.domain.ApprovalIntent
+import io.lakio.dorsal.ui.components.EmptyState
+import io.lakio.dorsal.ui.components.ErrorState
+import io.lakio.dorsal.ui.components.LoadingState
 import io.lakio.dorsal.ui.components.stateLabel
 
 // The approvals screen (docs/SPEC.md, screen 7): every pending approval and every agent that needs
@@ -59,12 +62,11 @@ fun ApprovalsScreen(
         },
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
-            if (state.entries.isEmpty()) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text(text = "Nothing needs you.")
-                }
-            } else {
-                LazyColumn(
+            when {
+                state.load.error != null -> ErrorState(state.load.error)
+                state.load.loading -> LoadingState()
+                state.entries.isEmpty() -> EmptyState("Nothing needs you.")
+                else -> LazyColumn(
                     modifier = Modifier.fillMaxSize(),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     contentPadding = PaddingValues(16.dp),

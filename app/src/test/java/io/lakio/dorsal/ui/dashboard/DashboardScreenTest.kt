@@ -18,6 +18,7 @@ import io.lakio.dorsal.domain.FleetSnapshot
 import io.lakio.dorsal.domain.Project
 import io.lakio.dorsal.domain.Worktree
 import io.lakio.dorsal.domain.counters
+import io.lakio.dorsal.ui.components.FleetLoad
 import io.lakio.dorsal.ui.drawer.DrawerState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -112,6 +113,34 @@ class DashboardScreenTest {
 
         composeRule.onNodeWithTag("connectionIndicator").assertIsDisplayed()
         composeRule.onNodeWithText("Disconnected").assertIsDisplayed()
+    }
+
+    @Test
+    fun `the loading state stands in before the fleet arrives`() {
+        setScreen(stateOf(FleetSnapshot(emptyList(), emptyList(), emptyList())).copy(load = FleetLoad(loading = true)))
+
+        composeRule.onNodeWithText("Loading…").assertIsDisplayed()
+        assertTrue(
+            "the filter's empty text shows while the fleet is still loading",
+            composeRule.onAllNodesWithText("No agents match the filter.").fetchSemanticsNodes().isEmpty(),
+        )
+    }
+
+    @Test
+    fun `an empty fleet says no projects, not the filter`() {
+        setScreen(stateOf(FleetSnapshot(emptyList(), emptyList(), emptyList())))
+
+        composeRule.onNodeWithText("No projects yet.").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a failed host without data is the error`() {
+        setScreen(
+            stateOf(FleetSnapshot(emptyList(), emptyList(), emptyList()))
+                .copy(load = FleetLoad(loading = false, error = "the host could not be reached")),
+        )
+
+        composeRule.onNodeWithText("the host could not be reached").assertIsDisplayed()
     }
 
     private fun setScreen(state: DashboardState) {

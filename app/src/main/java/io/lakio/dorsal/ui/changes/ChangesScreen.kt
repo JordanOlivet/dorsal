@@ -33,6 +33,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import io.lakio.dorsal.domain.DiffLine
 import io.lakio.dorsal.domain.parseDiff
+import io.lakio.dorsal.ui.components.EmptyState
+import io.lakio.dorsal.ui.components.ErrorState
+import io.lakio.dorsal.ui.components.LoadingState
 import io.lakio.dorsal.ui.components.themeTint
 
 // The changes screen (docs/SPEC.md, screen 9): the worktree's changed files, the unified diff of
@@ -70,14 +73,11 @@ fun ChangesScreen(
         },
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
-            if (state.files.isEmpty()) {
-                Text(
-                    text = "No changes waiting on this worktree.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.padding(16.dp),
-                )
-            } else {
-                LazyColumn(
+            when {
+                state.load.error != null -> ErrorState(state.load.error)
+                state.load.loading -> LoadingState()
+                state.files.isEmpty() -> EmptyState("No changes waiting on this worktree.")
+                else -> LazyColumn(
                     modifier = Modifier.fillMaxSize(),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                     contentPadding = PaddingValues(16.dp),

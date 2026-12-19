@@ -15,6 +15,8 @@ import io.lakio.dorsal.domain.FleetSnapshot
 import io.lakio.dorsal.domain.Project
 import io.lakio.dorsal.domain.agentsMatching
 import io.lakio.dorsal.domain.counters
+import io.lakio.dorsal.ui.components.FleetLoad
+import io.lakio.dorsal.ui.components.fleetLoad
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -31,6 +33,8 @@ data class DashboardState(
     val projectRows: List<ProjectRow>,
     val filter: AgentFilter,
     val connection: Connection = Connection(ConnectionState.CONNECTING),
+    /** Where the screen stands with the fleet's first data (R-1.6, N.6). */
+    val load: FleetLoad = FleetLoad(loading = false, error = null),
 )
 
 /** One project's section: the project and the agents of its worktrees the filter keeps. */
@@ -44,13 +48,19 @@ class DashboardViewModel(private val fleet: FleetRepository) : ViewModel() {
 
     private val filter = MutableStateFlow(AgentFilter())
 
-    val state: StateFlow<DashboardState> = combine(fleet.snapshot, fleet.connection, filter) { snapshot, connection, current ->
+    val state: StateFlow<DashboardState> = combine(
+        fleet.snapshot,
+        fleet.connection,
+        fleet.snapshotReceived,
+        filter,
+    ) { snapshot, connection, received, current ->
         DashboardState(
             counters = snapshot.counters(),
             sections = sectionsOf(snapshot, current),
             projectRows = rowsOf(snapshot),
             filter = current,
             connection = connection,
+            load = fleetLoad(received, connection),
         )
     }.stateIn(
         scope = viewModelScope,
@@ -60,6 +70,7 @@ class DashboardViewModel(private val fleet: FleetRepository) : ViewModel() {
             sections = emptyList(),
             projectRows = emptyList(),
             filter = AgentFilter(),
+            load = fleetLoad(fleet.snapshotReceived.value, fleet.connection.value),
         ),
     )
 

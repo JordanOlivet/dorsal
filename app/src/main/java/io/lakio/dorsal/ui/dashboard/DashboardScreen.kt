@@ -47,6 +47,9 @@ import io.lakio.dorsal.domain.AgentState
 import io.lakio.dorsal.domain.Connection
 import io.lakio.dorsal.domain.ConnectionState
 import io.lakio.dorsal.domain.FleetCounters
+import io.lakio.dorsal.ui.components.EmptyState
+import io.lakio.dorsal.ui.components.ErrorState
+import io.lakio.dorsal.ui.components.LoadingState
 import io.lakio.dorsal.ui.components.stateLabel
 import io.lakio.dorsal.ui.components.themeTint
 import io.lakio.dorsal.ui.drawer.DrawerPanel
@@ -112,12 +115,15 @@ fun DashboardScreen(
             Column(modifier = Modifier.fillMaxSize().padding(padding)) {
                 CounterRow(state.counters)
                 FilterRow(state.filter.states, onToggleStateGroup)
-                if (state.sections.isEmpty()) {
-                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text(text = "No agents match the filter.")
+                when {
+                    state.load.error != null -> ErrorState(state.load.error)
+                    state.load.loading -> LoadingState()
+                    state.sections.isEmpty() -> {
+                        // An empty fleet is not a filter's doing: the texts say which it is (N.6).
+                        val filtered = state.filter.states.isNotEmpty() || state.filter.projectId != null
+                        EmptyState(if (filtered) "No agents match the filter." else "No projects yet.")
                     }
-                } else {
-                    LazyColumn(modifier = Modifier.fillMaxSize()) {
+                    else -> LazyColumn(modifier = Modifier.fillMaxSize()) {
                         state.sections.forEach { section ->
                             val expanded = section.project.id !in collapsed.value
                             item(key = section.project.id) {
