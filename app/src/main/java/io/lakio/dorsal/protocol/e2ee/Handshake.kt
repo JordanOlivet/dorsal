@@ -140,10 +140,10 @@ fun validateHandshake(
     if (ready.clientNonceB64 != hello.clientNonceB64) return null
     if (!isValidContext(hello.context) || !isValidContext(ready.context)) return null
     if (!contextsEqual(hello.context, ready.context)) return null
-    val clientPublicKey = decodeCanonicalBase64Bytes(hello.clientPublicKeyB64) ?: return null
-    val desktopPublicKey = decodeCanonicalBase64Bytes(ready.desktopPublicKeyB64) ?: return null
-    val clientNonce = decodeCanonicalBase64Bytes(hello.clientNonceB64) ?: return null
-    val desktopNonce = decodeCanonicalBase64Bytes(ready.desktopNonceB64) ?: return null
+    val clientPublicKey = canonicalBase64Bytes32(hello.clientPublicKeyB64) ?: return null
+    val desktopPublicKey = canonicalBase64Bytes32(ready.desktopPublicKeyB64) ?: return null
+    val clientNonce = canonicalBase64Bytes32(hello.clientNonceB64) ?: return null
+    val desktopNonce = canonicalBase64Bytes32(ready.desktopNonceB64) ?: return null
     if (!desktopPublicKey.contentEquals(pinnedDesktopPublicKey)) return null
     return E2EEHandshake(
         hello = hello,
@@ -174,8 +174,9 @@ private fun contextsEqual(left: E2EEContextWire, right: E2EEContextWire): Boolea
         left.relayHostId == right.relayHostId
 
 // Canonical base64 of exactly 32 bytes: the standard alphabet, the padding, and the re-encoding
-// equal to the input, as Orca's decodeCanonicalBase64Bytes checks it.
-private fun decodeCanonicalBase64Bytes(value: String): ByteArray? {
+// equal to the input, as Orca's decodeCanonicalBase64Bytes checks it. Public because the pairing
+// parser validates the host key it pins at its own boundary.
+fun canonicalBase64Bytes32(value: String): ByteArray? {
     if (value.length != 44) return null
     val decoded = runCatching { Base64.getDecoder().decode(value) }.getOrNull() ?: return null
     if (decoded.size != 32) return null
@@ -232,6 +233,6 @@ fun verifyDeviceProof(
 // or aborts (docs/PROTOCOL.md section 3.4).
 fun authenticatedMatches(wire: E2EEAuthenticatedWire, transcriptHash: ByteArray): Boolean {
     if (wire.type != "e2ee_authenticated" || wire.v != E2EE_VERSION) return false
-    val decoded = decodeCanonicalBase64Bytes(wire.transcriptHashB64) ?: return false
+    val decoded = canonicalBase64Bytes32(wire.transcriptHashB64) ?: return false
     return decoded.contentEquals(transcriptHash)
 }
