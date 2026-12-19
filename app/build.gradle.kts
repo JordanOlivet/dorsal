@@ -59,6 +59,14 @@ dependencies {
     // The domain's reactive state and the demo's simulated streaming (ADR-004): `Flow`, `StateFlow`
     // and `delay`. Compose brings it transitively; declared so the import is not invisible.
     implementation(libs.kotlinx.coroutines.core)
+    // The screens' navigation and their view models (ADR-004, R-1.4).
+    implementation(libs.androidx.navigation.compose)
+    implementation(libs.androidx.lifecycle.viewmodel.compose)
+    // The conversations' Markdown (ADR-008): -m3 styles it with Material 3, -code highlights the
+    // fenced blocks and carries the copy button (docs/SPEC.md, screen 6).
+    implementation(libs.multiplatform.markdown.renderer)
+    implementation(libs.multiplatform.markdown.renderer.m3)
+    implementation(libs.multiplatform.markdown.renderer.code)
 
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)
