@@ -1,0 +1,92 @@
+package io.lakio.dorsal.ui.drawer
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import io.lakio.dorsal.ui.dashboard.projectColor
+import java.time.LocalDate
+
+/**
+ * The drawer's panel (docs/SPEC.md, screen 4): the agents' conversations grouped by project, then
+ * by date, and a search across all projects.
+ */
+@Composable
+fun DrawerPanel(state: DrawerState, onQueryChange: (String) -> Unit, onOpenAgent: (String) -> Unit) {
+    Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
+        OutlinedTextField(
+            value = state.query,
+            onValueChange = onQueryChange,
+            label = { Text(text = "Search agents") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        LazyColumn(
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            state.groups.forEach { group ->
+                item(key = group.project.id) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(10.dp)
+                                .background(projectColor(group.project.color), CircleShape),
+                        )
+                        Text(text = group.project.name, style = MaterialTheme.typography.titleSmall)
+                    }
+                }
+                group.days.forEach { day ->
+                    item(key = "${group.project.id}-${day.epochDay}") {
+                        Text(
+                            text = dayLabel(day.epochDay),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    day.agents.forEach { agent ->
+                        item(key = agent.sessionId) {
+                            Text(
+                                text = agent.title,
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onOpenAgent(agent.sessionId) }
+                                    .padding(vertical = 6.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** The day's label: "Today", "Yesterday", then the ISO date — a phone reading a log. */
+private fun dayLabel(epochDay: Long): String {
+    val date = LocalDate.ofEpochDay(epochDay)
+    val today = LocalDate.now()
+    return when (date) {
+        today -> "Today"
+        today.minusDays(1) -> "Yesterday"
+        else -> date.toString()
+    }
+}

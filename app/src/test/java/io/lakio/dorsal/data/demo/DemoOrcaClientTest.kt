@@ -10,6 +10,7 @@ import io.lakio.dorsal.domain.ConversationItem
 import io.lakio.dorsal.domain.Message
 import io.lakio.dorsal.domain.QuestionItem
 import io.lakio.dorsal.domain.Role
+import io.lakio.dorsal.domain.parseDiff
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
@@ -239,6 +240,15 @@ class DemoOrcaClientTest {
         val changes = client.changes("nw-main").first()
 
         assertEquals(listOf("README.md"), changes.map { it.path })
+    }
+
+    @Test
+    fun `the README diff parses into a hunk`() = runTest {
+        val client = client(this)
+
+        val readme = client.changes("nw-main").first().single { it.path == "README.md" }
+
+        assertTrue(parseDiff(readme.patch).isNotEmpty(), "the README patch parses to no hunk")
     }
 
     @Test

@@ -8,7 +8,7 @@ import kotlinx.coroutines.flow.Flow
 //
 // What the contract does not hold yet, and why: the connection state and the reconnection come with
 // RemoteOrcaClient (R-1.5), the demo being always connected; the instance store and the snapshot cache
-// belong to the data layer (R-1.4).
+// come with it too (R-1.5), the demo holding its fleet in memory.
 
 /** What an agent launch asks for (docs/SPEC.md, screen 8). */
 data class AgentLaunch(
@@ -20,6 +20,9 @@ data class AgentLaunch(
     val model: String?,
     val prompt: String,
 )
+
+/** An agent the instance can launch, with the models it offers (docs/SPEC.md, screen 8). */
+data class InstalledAgent(val type: String, val models: List<String>)
 
 /** The operations Dorsal needs of Orca, be it the demo or a paired host. */
 interface OrcaClient {
@@ -50,4 +53,31 @@ interface OrcaClient {
 
     /** Restarts a stopped agent: a chat continues interrupted, a terminal launches again in its worktree. */
     suspend fun restart(agentSessionId: String)
+
+    /** The agents the instance has installed, with the models each offers (docs/SPEC.md, screen 8). */
+    val installedAgents: Flow<List<InstalledAgent>>
+
+    /** Discards the worktree's changes (Orca's `git.discard`). */
+    suspend fun discardChanges(worktreeId: String)
+
+    /** Commits and pushes the worktree's changes (Orca's `git.commit` and `git.push`). */
+    suspend fun commitAndPush(worktreeId: String, message: String)
+
+    /** Merges the worktree's linked pull request (Orca's `github.mergePR`). */
+    suspend fun mergePullRequest(worktreeId: String)
+
+    /** Clones a GitHub project on the host (Orca's `repo.clone`), answers with its id. */
+    suspend fun cloneProject(url: String): String
+
+    /** Opens a folder already on the host as a project (Orca's `repo.add`), answers with its id. */
+    suspend fun addProjectFolder(path: String): String
+
+    /** Renames a project (Orca's `repo.update`). */
+    suspend fun renameProject(projectId: String, name: String)
+
+    /** Hides a project, Orca's archive: removing a project is not open to mobile clients (docs/SPEC.md, screen 10). */
+    suspend fun setProjectHidden(projectId: String, hidden: Boolean)
+
+    /** Sets the project's default base branch (Orca's `repo.update`, docs/SPEC.md, screen 5). */
+    suspend fun setProjectBaseBranch(projectId: String, branch: String)
 }

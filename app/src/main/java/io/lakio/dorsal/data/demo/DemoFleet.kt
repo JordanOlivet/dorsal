@@ -196,7 +196,7 @@ internal fun demoFleet(now: Long): DemoFleet {
             lastMessage = "Done — the README documents the three endpoints.",
             items = listOf(
                 user("nw-a4-u1", ago(240), "Document the booking API in the README."),
-                diff("nw-a4-d1", "nw-main", ago(200), "README.md", ChangeStatus.MODIFIED, 42, 3, README_PATCH),
+                diff("nw-a4-d1", "nw-main", ago(200), "README.md", ChangeStatus.MODIFIED, 5, 0, README_PATCH),
                 said("nw-a4-a1", ago(180), "Done — the README documents the three endpoints and their error codes."),
             ),
         ),
@@ -441,12 +441,19 @@ private fun linkedPullRequest(number: Int, title: String, url: String): LinkedPu
     LinkedPullRequest(number, url, title)
 
 // The diffs the agents produced: short unified patches, the Changes screen parsing them at R-1.4.
+// Every patch carries its "---/+++/@@" header: parseDiff opens a hunk on "@@" and would read a
+// header-less patch as nothing at all.
 private val README_PATCH = """
-    |## Booking API
+    |--- a/README.md
+    |+++ b/README.md
+    |@@ -1,2 +1,7 @@
+    | # Booking API
     |
-    |- `GET /bookings` lists the bookings of a customer.
-    |- `POST /bookings` books a slot; it answers 409 when the slot is taken.
-    |- `DELETE /bookings/{id}` cancels inside the window, and 422 outside it.
+    |+## Endpoints
+    |+
+    |+- `GET /bookings` lists the bookings of a customer.
+    |+- `POST /bookings` books a slot; it answers 409 when the slot is taken.
+    |+- `DELETE /bookings/{id}` cancels inside the window, and 422 outside it.
 """.trimMargin()
 
 private val LOGIN_TEST_PATCH = """
