@@ -79,6 +79,15 @@ class DemoWritesTest {
     }
 
     @Test
+    fun `the default base branch follows the project`() = runTest {
+        val client = client()
+
+        client.setProjectBaseBranch("atlas-web", "develop")
+
+        assertEquals("develop", client.snapshot.first().projects.single { it.id == "atlas-web" }.mainBranch)
+    }
+
+    @Test
     fun `the installed agents come with their models`() = runTest {
         val installed = client().installedAgents.first()
 

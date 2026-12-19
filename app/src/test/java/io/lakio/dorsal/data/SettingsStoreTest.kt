@@ -22,7 +22,7 @@ class SettingsStoreTest {
 
     @Test
     fun `a missing file reads as the default settings`() {
-        assertEquals(AppSettings(), SettingsStore(settingsFile()).settings)
+        assertEquals(AppSettings(), SettingsStore(settingsFile()).settings.value)
     }
 
     @Test
@@ -31,8 +31,8 @@ class SettingsStoreTest {
         store.update { it.copy(demoAccepted = true, themeMode = ThemeModeSetting.DARK) }
 
         val reloaded = SettingsStore(settingsFile())
-        assertTrue(reloaded.settings.demoAccepted)
-        assertEquals(ThemeModeSetting.DARK, reloaded.settings.themeMode)
+        assertTrue(reloaded.settings.value.demoAccepted)
+        assertEquals(ThemeModeSetting.DARK, reloaded.settings.value.themeMode)
     }
 
     @Test
@@ -41,7 +41,7 @@ class SettingsStoreTest {
 
         val store = SettingsStore(settingsFile())
 
-        assertEquals(AppSettings(), store.settings)
+        assertEquals(AppSettings(), store.settings.value)
         assertTrue(
             "the corrupt file was not logged",
             ShadowLog.getLogs().any { it.type == Log.WARN },

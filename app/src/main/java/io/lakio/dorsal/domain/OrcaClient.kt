@@ -77,4 +77,7 @@ interface OrcaClient {
 
     /** Hides a project, Orca's archive: removing a project is not open to mobile clients (docs/SPEC.md, screen 10). */
     suspend fun setProjectHidden(projectId: String, hidden: Boolean)
+
+    /** Sets the project's default base branch (Orca's `repo.update`, docs/SPEC.md, screen 5). */
+    suspend fun setProjectBaseBranch(projectId: String, branch: String)
 }

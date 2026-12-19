@@ -33,7 +33,8 @@ import io.lakio.dorsal.ui.welcome.WelcomeScreen
 fun DorsalApp(container: AppContainer) {
     DorsalTheme {
         val navController = rememberNavController()
-        val start = if (container.settings.settings.demoAccepted) {
+        val settings by container.settings.settings.collectAsState()
+        val start = if (settings.demoAccepted) {
             DorsalDestinations.DASHBOARD
         } else {
             DorsalDestinations.WELCOME

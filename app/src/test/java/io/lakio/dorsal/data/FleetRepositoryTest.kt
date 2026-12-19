@@ -104,5 +104,7 @@ class FleetRepositoryTest {
         override suspend fun renameProject(projectId: String, name: String) = Unit
 
         override suspend fun setProjectHidden(projectId: String, hidden: Boolean) = Unit
+
+        override suspend fun setProjectBaseBranch(projectId: String, branch: String) = Unit
     }
 }

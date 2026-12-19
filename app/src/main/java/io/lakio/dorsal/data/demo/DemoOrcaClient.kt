@@ -229,6 +229,10 @@ class DemoOrcaClient(
         updateProject(projectId) { it.copy(hidden = hidden) }
     }
 
+    override suspend fun setProjectBaseBranch(projectId: String, branch: String) {
+        updateProject(projectId) { it.copy(mainBranch = branch) }
+    }
+
     private fun newProject(id: String, name: String, ownerRepo: String?): String {
         clones += 1
         projects += Project(id, name, ownerRepo, "main", "#455A64", null, false, false)

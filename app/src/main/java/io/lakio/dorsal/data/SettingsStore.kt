@@ -1,6 +1,9 @@
 package io.lakio.dorsal.data
 
 import android.util.Log
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.File
@@ -8,7 +11,7 @@ import java.io.File
 // The app's own preferences (decision D.5, R-1.4): a JSON file in the private files, like the
 // instance store docs/ARCHITECTURE.md describes, so the choices survive a relaunch.
 
-/** The settings Dorsal keeps of its own: the demo gate, the theme and the pinned projects. */
+/** The settings Dorsal keeps of its own: the demo gate, the theme and the per-project preferences. */
 @Serializable
 data class AppSettings(
     /** The welcome passed with the demo; the paired source arrives with R-1.5. */
@@ -16,6 +19,16 @@ data class AppSettings(
     val themeMode: ThemeModeSetting = ThemeModeSetting.SYSTEM,
     /** The projects the selector pins first, Dorsal-side preferences (docs/ARCHITECTURE.md). */
     val pinnedProjectIds: Set<String> = emptySet(),
+    /** The per-project defaults and switches, keyed by project id (docs/SPEC.md, screen 5). */
+    val projectDefaults: Map<String, ProjectDefaults> = emptyMap(),
+)
+
+/** What a project defaults to when launching an agent, and whether it notifies (docs/SPEC.md, screen 5). */
+@Serializable
+data class ProjectDefaults(
+    val agentType: String? = null,
+    val model: String? = null,
+    val notifications: Boolean = true,
 )
 
 enum class ThemeModeSetting { SYSTEM, LIGHT, DARK }
@@ -24,17 +37,15 @@ class SettingsStore(private val file: File) {
 
     private val json = Json { ignoreUnknownKeys = true }
 
-    var settings: AppSettings = AppSettings()
-        private set
+    private val mutable = MutableStateFlow(load())
 
-    init {
-        settings = load()
-    }
+    /** The settings as a state: the screens that read them follow their changes. */
+    val settings: StateFlow<AppSettings> = mutable.asStateFlow()
 
     fun update(transform: (AppSettings) -> AppSettings) {
-        val updated = transform(settings)
+        val updated = transform(mutable.value)
         file.writeText(json.encodeToString(AppSettings.serializer(), updated))
-        settings = updated
+        mutable.value = updated
     }
 
     /** A missing file is the first launch, not a failure; a file that will not parse is, and is logged. */
