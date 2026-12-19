@@ -1,6 +1,5 @@
 package io.lakio.dorsal.data
 
-import java.security.SecureRandom
 import javax.crypto.Cipher
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
@@ -25,9 +24,14 @@ private const val TAG_BYTES = 16
 // The blob carries the IV then the sealed ciphertext with its tag: GCM output is ciphertext then
 // tag, and the IV travels with it so a reload keeps nothing else.
 fun encryptSecret(key: SecretKey, secret: ByteArray): ByteArray {
-    val iv = ByteArray(IV_BYTES).also { SecureRandom().nextBytes(it) }
+    // Android Keystore prohibits a caller-provided nonce on AES-GCM encryption: the key generates
+    // its own random IV, and handing it one answers CALLER_NONCE_PROHIBITED (the R-1.6 device run
+    // hit it — the vault refused to seal and pairing failed with no visible reason). Init without a
+    // spec and read the IV back; a software key behaves the same, so the JVM round-trip reaches it.
+    // Decryption reads the IV from the blob, which a caller may supply.
     val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-    cipher.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(TAG_BYTES * 8, iv))
+    cipher.init(Cipher.ENCRYPT_MODE, key)
+    val iv = requireNotNull(cipher.getIV()) { "the AES-GCM cipher generated no IV" }
     return iv + cipher.doFinal(secret)
 }
 
