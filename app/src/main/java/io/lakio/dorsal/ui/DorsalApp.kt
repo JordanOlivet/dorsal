@@ -15,6 +15,8 @@ import androidx.navigation.compose.rememberNavController
 import io.lakio.dorsal.AppContainer
 import io.lakio.dorsal.ui.approvals.ApprovalsScreen
 import io.lakio.dorsal.ui.approvals.ApprovalsViewModel
+import io.lakio.dorsal.ui.changes.ChangesScreen
+import io.lakio.dorsal.ui.changes.ChangesViewModel
 import io.lakio.dorsal.ui.conversation.ConversationScreen
 import io.lakio.dorsal.ui.conversation.ConversationViewModel
 import io.lakio.dorsal.ui.dashboard.DashboardScreen
@@ -133,7 +135,19 @@ fun DorsalApp(container: AppContainer) {
                     onBack = { navController.popBackStack() },
                 )
             }
-            composable(DorsalDestinations.CHANGES) { PlaceholderScreen("Changes") }
+            composable(DorsalDestinations.CHANGES) { entry ->
+                val worktreeId = entry.arguments?.getString("worktreeId").orEmpty()
+                val changes: ChangesViewModel = viewModel(factory = ChangesViewModel.factory(container.fleet, worktreeId))
+                val state by changes.state.collectAsState()
+                ChangesScreen(
+                    state = state,
+                    onSelect = changes::select,
+                    onDiscard = changes::discard,
+                    onCommitAndPush = changes::commitAndPush,
+                    onMerge = changes::mergePullRequest,
+                    onBack = { navController.popBackStack() },
+                )
+            }
             composable(DorsalDestinations.ADD_PROJECT) { PlaceholderScreen("Add project") }
             composable(DorsalDestinations.SETTINGS) { PlaceholderScreen("Settings") }
         }
