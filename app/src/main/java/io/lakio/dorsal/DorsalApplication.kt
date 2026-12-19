@@ -11,5 +11,8 @@ class DorsalApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(filesDir)
+        // The notifications' watcher (R-1.6, N.2): it posts the changes the fleet reports, grouped
+        // per project. It rides the container's scope, so one failed post cannot take the app down.
+        FleetNotifier(this, container.fleet, container.settings, container.scope).start()
     }
 }
