@@ -82,6 +82,7 @@ Sources: `mobile/src/transport/rpc/rpc-wire-types.ts`, `src/shared/remote-runtim
 - Request: `{"id":"<unique>","method":"<name>","params":{…}}`.
 - Response: `{"id":…,"ok":true,"result":…}` or `{"id":…,"ok":false,"error":{"code":"<snake_case>","message":…,"data":…}}`; error codes such as `method_not_found`, `invalid_params`.
 - Subscription: a request whose responses carry `"streaming":true` and reuse the request id, until the matching unsubscribe method (for example `agentSession.unsubscribe`).
+- The session writes carry a mutation envelope inside their params (R-1.5, hand-written from the sources, not verified against the live host): `{"envelope":{"sessionId":…,"clientOperationId":…,"expectedRuntimeFence":…,"payloadFingerprint":…}, …fields}` — the operation id the caller mints, the fence the fold last saw, and the fingerprint: the sha256 hex of the canonical JSON (sorted keys, compact, JavaScript `JSON.stringify` semantics) of the fingerprint method, the session and the fields. A refusal arrives inside an ok result (`"ok":true` with `result.ok=false` and a `refusal`), distinct from an RPC error; Dorsal throws it as the write's failure.
 - The local CLI speaks the same envelope: `orca agent list --json` answers `{"id":…,"ok":true,"result":{"agents":[…]}}` (probed, Orca 1.4.313).
 
 ## 5. Versions and capabilities
@@ -100,18 +101,18 @@ Sources: `mobile/src/transport/rpc/rpc-wire-types.ts`, `src/shared/remote-runtim
 
 ## 7. The methods Dorsal uses
 
-All are in Orca's mobile allowlist (`src/main/runtime/rpc/server/runtime-rpc-mobile-*.ts`). Parameters and results follow the schemas of `src/shared/rpc-contract/`; the shapes the spike exercised are pinned by the recorded exchanges of 2026-12-19 (`app/src/test/resources/spike/exchanges.jsonl`, replayed by `ProtocolIntegrationTest`, ADR-007), and the client's own methods join them as it implements them (R-1.5).
+All are in Orca's mobile allowlist (`src/main/runtime/rpc/server/runtime-rpc-mobile-*.ts`). Parameters and results follow the schemas of `src/shared/rpc-contract/`; the shapes the spike exercised are pinned by the recorded exchanges of 2026-12-19 (`app/src/test/resources/spike/exchanges.jsonl`, replayed by `ProtocolIntegrationTest`, ADR-007). The client's own methods (R-1.5) are driven in CI by hand-written fixtures read from the sources at `092d7bf2` — the shapes section 8 marks "not verified" wait for the device run.
 
 | Feature | Methods |
 |---------|---------|
-| Connect | `status.get`, `runtime.clientCapabilities.update`, `pairing.exchangeTicket`, `pairing.registerDeviceKey` |
-| Projects | `repo.list`, `repo.add` (a folder on the host), `repo.clone` (a GitHub URL), `repo.update` (rename, base ref, hide), `repo.searchRefs` (base branches); removing a repo (`repo.rm`) is not open to mobile clients |
-| Worktrees | `worktree.list`, `worktree.show`, `worktree.create`, `worktree.rm` |
-| Agents | `agent.list` (chat and terminal agents with their state), `agent.show`, `agent.read` (a terminal agent's transcript or a chat's history), `agent.launch` (chat or terminal surface), `agentSession.agents` and `agentSession.modelCatalog` (agent types and models for the launch screen) |
-| Live state | `session.tabs.subscribeAll` carries the fleet's state changes, chat and terminal agents alike; `agentSession.subscribeStatus` carries the structured sessions' projected status, for the conversation |
-| Chat conversation | `agentSession.subscribe` / `agentSession.unsubscribe` (snapshot, batch and reset events of journal items: message, tool-call, diff, approval, question), `agentSession.history`, `agentSession.send`, `agentSession.cancel`, `agentSession.respondToApproval` (options with intents allow_once, allow_always, reject_once, reject_always), `agentSession.respondToQuestion`; restart a stopped chat with `agentSession.continueInterrupted` or `agentSession.restartContinue` *(which applies when: to confirm, R-1.5)* |
-| Terminal agent | `terminal.send` (text, `enter`, or `interrupt`, addressed by the terminal handle `agent.show` gives), `terminal.read` (bounded recent output, for the prompt an agent is blocked on); restart a stopped terminal agent by `agent.launch` in its worktree |
-| Changes | `git.status`, `git.diff`, `git.discard`, `git.stage`, `git.commit`, `git.push`, `github.prForBranch`, `github.mergePR` |
+| Connect | `status.get`, `runtime.clientCapabilities.update` *(the ticket exchange and the device-key registration wait for a probe of their own: the token pairs and connects until then)* |
+| Projects | `repo.list`, `repo.defaultCreateParent` (the clone's destination), `repo.add` (a folder on the host), `repo.clone` (a GitHub URL), `repo.update` (rename, base ref, hide); `repo.searchRefs` (the base-branch list) is not called yet, and removing a repo (`repo.rm`) is not open to mobile clients |
+| Worktrees | `worktree.list` (the fleet; the linked pull request travels with it) |
+| Agents | `agent.list` (chat and terminal agents with their state), `agent.launch` (a chat on a created worktree), `agentSession.agents` (the registered agent types); `agentSession.modelCatalog` waits for R-2 (the catalog union is too deep for the MVP), and `agent.show` / `agent.read` stay on the terminal side (R-2) |
+| Live state | `session.tabs.subscribeAll` carries the fleet's state changes, chat and terminal agents alike: the census anchors the snapshot, the `updated` frames keep it current; `agentSession.subscribeStatus` stays on the probe's side |
+| Chat conversation | `agentSession.subscribe` (snapshot, batch, reset and end events of journal items: message, tool-call, diff, approval, question; the host releases the stream when the socket closes), `agentSession.send`, `agentSession.cancel`, `agentSession.respondToApproval` (options with intents allow_once, allow_always, reject_once, reject_always), `agentSession.respondToQuestion` — the four writes carry the mutation envelope (section 4); restart a stopped chat with `agentSession.continueInterrupted`, falling back to `agentSession.restartContinue` *(the fallback's applicability not verified against the live host)* |
+| Terminal agent | not used until R-2 (D.6): a terminal agent opens its conversation on a clear "arrives with R-2" state; `terminal.send` and `terminal.read` wait for the handle mapping |
+| Changes | `git.status`, `git.diff`, `git.discard`, `git.stage`, `git.commit`, `git.push`, `github.mergePR` (the worktree's linked pull request, from `worktree.list`); `github.prForBranch` is not called |
 
 What Dorsal never calls: the relay methods, push registration (`notifications.registerPush`: Orca's push gateway serves Orca's app), pairing offers (a paired client cannot create them), and everything outside the MVP.
 
@@ -125,7 +126,14 @@ Confirmed against the live host on 2026-12-19 (Orca 1.4.313, the journal of that
 - The result shapes of the four listings, recorded as the integration fixture (section 7).
 - The R-1.5 probe of 2026-12-19 (`FleetSubscriptionProbeTest`, guarded by `DORSAL_SPIKE=1`): the capability gates of section 5; `agentSession.subscribeStatus` answers a snapshot of the structured sessions and then streams their status events, and stays silent for terminal agents; `session.tabs.subscribeAll` answers a census of the session tabs per worktree and streams an `updated` frame for every change, the fleet's state changes for chat and terminal alike; `agent.launch` answers `{outcome, worktreeId, receipt}` and applies the host's default surface when the request pins none.
 
+Nothing new was confirmed live since that probe: the R-1.5 client is driven in CI by hand-written fixtures, and the marks below say which shapes wait for a device.
+
 Still open, each with the subject that reaches it:
+
+- The live shapes of the R-1.5 writes — `git.status` and `git.diff`, the clone parent, the launch receipt, the restart methods — and of the mutation fingerprint: hand-written from the sources at `092d7bf2` (the pinned `b57af16` is absent from the shallow clone, so the shapes may have drifted); the device run confirms them.
+- The QR scan on a real camera and the Keystore sealing of the device token: the JVM cannot reach either; the device run verifies them.
+- The ticket exchange and the device-key registration in Dorsal: a probe of their own — the token pairs and connects until then, and the vault's device-key path stands ready.
+- The model catalog union: too deep for the MVP, the launch runs on the host's default model — R-2.
 
 - How a terminal agent's error and stopped states show — R-2; the live fleet showed `working`, `done` and `waiting` only, and the R-1.5 probe watched a launch reach `waiting`.
 - The RPC `worktree.rm` selector refuses the workspace-suffixed id the launch names (`selector_not_found`), while the CLI removes the entry by it — the two selector forms differ, R-2 reaches the terminal side.
