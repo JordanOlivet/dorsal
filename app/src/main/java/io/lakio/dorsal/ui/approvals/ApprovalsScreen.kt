@@ -26,8 +26,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import io.lakio.dorsal.domain.AgentKind
-import io.lakio.dorsal.domain.AgentState
 import io.lakio.dorsal.domain.ApprovalIntent
+import io.lakio.dorsal.ui.components.stateLabel
 
 // The approvals screen (docs/SPEC.md, screen 7): every pending approval and every agent that needs
 // input, across projects, newest first, each answerable in place; a terminal agent answers with its
@@ -140,12 +140,3 @@ private fun EntryCard(
     }
 }
 
-private fun stateLabel(state: AgentState): String = when (state) {
-    AgentState.PENDING -> "Pending"
-    AgentState.RUNNING -> "Running"
-    AgentState.NEEDS_APPROVAL -> "Needs approval"
-    AgentState.NEEDS_REPLY -> "Needs reply"
-    AgentState.DONE -> "Done"
-    AgentState.ERROR -> "Error"
-    AgentState.STOPPED -> "Stopped"
-}

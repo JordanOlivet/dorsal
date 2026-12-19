@@ -5,6 +5,7 @@ import io.lakio.dorsal.domain.ApprovalIntent
 import io.lakio.dorsal.domain.ConversationEvent
 import io.lakio.dorsal.domain.FileChange
 import io.lakio.dorsal.domain.FleetSnapshot
+import io.lakio.dorsal.domain.InstalledAgent
 import io.lakio.dorsal.domain.OrcaClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
@@ -28,6 +29,8 @@ class FleetRepository(
         initialValue = FleetSnapshot(emptyList(), emptyList(), emptyList()),
     )
 
+    val installedAgents: Flow<List<InstalledAgent>> = client.installedAgents
+
     fun conversation(agentSessionId: String): Flow<ConversationEvent> = client.conversation(agentSessionId)
 
     fun changes(worktreeId: String): Flow<List<FileChange>> = client.changes(worktreeId)
@@ -45,4 +48,6 @@ class FleetRepository(
     suspend fun interrupt(agentSessionId: String) = client.interrupt(agentSessionId)
 
     suspend fun restart(agentSessionId: String) = client.restart(agentSessionId)
+
+    suspend fun setProjectBaseBranch(projectId: String, branch: String) = client.setProjectBaseBranch(projectId, branch)
 }
