@@ -5,6 +5,7 @@ import io.lakio.dorsal.data.CredentialVault
 import io.lakio.dorsal.domain.AgentKind
 import io.lakio.dorsal.domain.AgentLaunch
 import io.lakio.dorsal.domain.ApprovalIntent
+import io.lakio.dorsal.domain.ChangeStatus
 import io.lakio.dorsal.domain.Connection
 import io.lakio.dorsal.domain.ConnectionState
 import io.lakio.dorsal.domain.ConversationEvent
@@ -16,6 +17,7 @@ import io.lakio.dorsal.domain.OrcaClient
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -119,9 +121,42 @@ class RemoteOrcaClient(
         }
     }
 
-    override fun changes(worktreeId: String): Flow<List<FileChange>> = failingFlow("the changes")
+    // The changes of a worktree (E.7d): git.status reads the files, git.diff their patches. The
+    // result shapes are hand-written from the sources (D.7) and stay "not verified": a status that
+    // carries no files array is logged and reads as no changes.
+    override fun changes(worktreeId: String): Flow<List<FileChange>> = flow {
+        val status = host.call("git.status", worktreeParams(worktreeId, lineStats = true))
+        val entries = statusEntries(status, worktreeId)
+        emit(
+            entries.mapNotNull { entry ->
+                val path = entry.string("path") ?: return@mapNotNull null
+                FileChange(
+                    worktreeId = worktreeId,
+                    path = path,
+                    oldPath = entry.string("oldPath"),
+                    status = changeStatus(entry.string("status"), path),
+                    additions = entry.long("additions")?.toInt() ?: 0,
+                    deletions = entry.long("deletions")?.toInt() ?: 0,
+                    patch = diffOf(worktreeId, path),
+                )
+            }
+        )
+    }
 
-    override val installedAgents: Flow<List<InstalledAgent>> = failingFlow("the installed agents")
+    // The agents the host has installed, with the models each offers. The registered agents read
+    // their ids; the model catalog is a union the MVP does not read, so the models stay empty and
+    // the launch runs on the host's default model (the journal notes it).
+    override val installedAgents: Flow<List<InstalledAgent>> = flow {
+        val result = host.call("agentSession.agents")
+        val agents = result["agents"] as? JsonArray ?: JsonArray(emptyList())
+        emit(
+            agents.mapNotNull { element ->
+                val agent = element as? JsonObject ?: return@mapNotNull null
+                val type = agent.string("id") ?: agent.string("agent") ?: agent.string("name")
+                type?.let { InstalledAgent(it, emptyList()) }
+            }
+        )
+    }
 
     // The chat writes (E.7c): each one is a mutation — the envelope around the fields, the refusal
     // answered inside an ok result thrown as the write's failure. The targets read the fold the
@@ -187,30 +222,196 @@ class RemoteOrcaClient(
         mutate("agentSession.cancel", "agentSession.cancel", agentSessionId, JsonObject(emptyMap()))
     }
 
-    override suspend fun launch(spec: AgentLaunch): String = notYet("the launches")
+    // The launch (E.7d): the screen names a project and a base branch, Orca creates the worktree
+    // and the agent. The session id reads the receipt, or joins the fleet by the worktree the
+    // launch names — the shapes stay "not verified" (D.7) until a probe records them.
+    override suspend fun launch(spec: AgentLaunch): String {
+        val result = host.call(
+            "agent.launch",
+            JsonObject(
+                buildMap {
+                    put("agent", JsonPrimitive(spec.agentType))
+                    put(
+                        "target",
+                        JsonObject(
+                            mapOf(
+                                "kind" to JsonPrimitive("create-worktree"),
+                                "create" to JsonObject(
+                                    buildMap {
+                                        put("repo", JsonPrimitive(spec.projectId))
+                                        if (spec.baseBranch.isNotBlank()) {
+                                            put("baseBranch", JsonPrimitive(spec.baseBranch))
+                                        }
+                                    }
+                                ),
+                            )
+                        )
+                    )
+                    put(
+                        "prompt",
+                        JsonObject(
+                            mapOf(
+                                "text" to JsonPrimitive(spec.prompt),
+                                "delivery" to JsonPrimitive("submit"),
+                            )
+                        )
+                    )
+                    spec.model?.let { put("sessionOptions", JsonObject(mapOf("model" to JsonPrimitive(it)))) }
+                }
+            )
+        )
+        val receipt = result["receipt"] as? JsonObject
+        val sessionId = receipt?.string("sessionId") ?: result.string("sessionId")
+        if (sessionId != null) return sessionId
+        val worktreeId = result.string("worktreeId")
+            ?: throw OrcaRemoteException("the launch named no worktree and no session")
+        return sessionIdOfTheNewAgent(worktreeId)
+    }
 
-    override suspend fun restart(agentSessionId: String): Unit = notYet("the restarts")
+    // The session id of the agent the launch started: the fleet refolds on the launch's signal, so
+    // the join waits for it, bounded.
+    private suspend fun sessionIdOfTheNewAgent(worktreeId: String): String {
+        val deadline = System.nanoTime() + LAUNCH_JOIN_NANOS
+        while (System.nanoTime() < deadline) {
+            val agent = fleet.value?.agents?.singleOrNull { it.worktreeId == worktreeId }
+            if (agent != null) return agent.sessionId
+            delay(500)
+        }
+        throw OrcaRemoteException("the fleet never carried the agent of the worktree $worktreeId")
+    }
 
-    override suspend fun discardChanges(worktreeId: String): Unit = notYet("the discards")
+    // A stopped chat continues its interrupted turn; the phones gate the restart-continue on a
+    // capability, so the fallback answers when the first method is not there (not verified, D.7).
+    override suspend fun restart(agentSessionId: String) {
+        val params = JsonObject(mapOf("sessionId" to JsonPrimitive(agentSessionId)))
+        val continued = runCatching { host.call("agentSession.continueInterrupted", params) }
+        if (continued.isFailure) {
+            host.call("agentSession.restartContinue", params)
+        }
+    }
 
-    override suspend fun commitAndPush(worktreeId: String, message: String): Unit = notYet("the commits")
+    // The discards (E.7d): git.discard takes one file, so the worktree's changes go one by one.
+    override suspend fun discardChanges(worktreeId: String) {
+        for (path in changedPaths(worktreeId)) {
+            host.call("git.discard", fileParams(worktreeId, path))
+        }
+    }
 
-    override suspend fun mergePullRequest(worktreeId: String): Unit = notYet("the merges")
+    // The commit and push (E.7d): Orca's commit takes the staged set, so the changed files are
+    // staged first, then committed, then pushed.
+    override suspend fun commitAndPush(worktreeId: String, message: String) {
+        for (path in changedPaths(worktreeId)) {
+            host.call("git.stage", fileParams(worktreeId, path))
+        }
+        host.call("git.commit", JsonObject(mapOf("worktree" to JsonPrimitive(worktreeId), "message" to JsonPrimitive(message))))
+        host.call("git.push", worktreeParams(worktreeId))
+    }
 
-    override suspend fun cloneProject(url: String): String = notYet("the clones")
+    // The merge (E.7d): the worktree's linked pull request, merged by its number in its project.
+    // The merge method is the squash the phone flow uses; it stays "not verified" (D.7).
+    override suspend fun mergePullRequest(worktreeId: String) {
+        val snapshot = fleet.value ?: throw OrcaRemoteException("the fleet is not folded yet")
+        val worktree = snapshot.worktrees.singleOrNull { it.id == worktreeId }
+            ?: throw OrcaRemoteException("the worktree $worktreeId is not in the fleet")
+        val pullRequest = worktree.linkedPullRequest
+            ?: throw OrcaRemoteException("the worktree $worktreeId carries no pull request")
+        host.call(
+            "github.mergePR",
+            JsonObject(
+                mapOf(
+                    "repo" to JsonPrimitive(worktree.projectId),
+                    "prNumber" to JsonPrimitive(pullRequest.number),
+                    "method" to JsonPrimitive("squash"),
+                )
+            )
+        )
+    }
 
-    override suspend fun addProjectFolder(path: String): String = notYet("the folder openings")
+    // The clone (E.7d): the host names its default parent, the clone lands there, and the answer
+    // names the repo. The parent's shape stays "not verified" (D.7).
+    override suspend fun cloneProject(url: String): String {
+        val places = host.call("repo.defaultCreateParent")
+        val destination = places.string("defaultParent")
+            ?: throw OrcaRemoteException("the host named no default clone parent")
+        val result = host.call("repo.clone", JsonObject(mapOf("url" to JsonPrimitive(url), "destination" to JsonPrimitive(destination))))
+        return repoIdOf(result, "repo.clone")
+    }
 
-    override suspend fun renameProject(projectId: String, name: String): Unit = notYet("the renames")
+    // The folder opening (E.7d): the host's own add, its answer naming the repo.
+    override suspend fun addProjectFolder(path: String): String {
+        val result = host.call("repo.add", JsonObject(mapOf("path" to JsonPrimitive(path))))
+        return repoIdOf(result, "repo.add")
+    }
 
-    override suspend fun setProjectHidden(projectId: String, hidden: Boolean): Unit = notYet("the hides")
+    // The project writes (E.7d): repo.update carries the display name, the base ref and the
+    // visibility, and the hide reads as Orca's archive (docs/SPEC.md, screen 10).
+    override suspend fun renameProject(projectId: String, name: String) {
+        host.call("repo.update", repoUpdate(projectId, JsonObject(mapOf("displayName" to JsonPrimitive(name)))))
+    }
 
-    override suspend fun setProjectBaseBranch(projectId: String, branch: String): Unit = notYet("the base branches")
+    override suspend fun setProjectHidden(projectId: String, hidden: Boolean) {
+        val visibility = if (hidden) "hide" else "show"
+        host.call(
+            "repo.update",
+            repoUpdate(projectId, JsonObject(mapOf("externalWorktreeVisibility" to JsonPrimitive(visibility))))
+        )
+    }
 
-    private fun notYet(feature: String): Nothing =
-        throw OrcaRemoteException("$feature of a paired host lands with the next R-1.5 step")
+    override suspend fun setProjectBaseBranch(projectId: String, branch: String) {
+        host.call("repo.update", repoUpdate(projectId, JsonObject(mapOf("worktreeBaseRef" to JsonPrimitive(branch)))))
+    }
 
-    private fun <T> failingFlow(feature: String): Flow<T> = flow { throw notYet(feature) }
+    private fun repoUpdate(projectId: String, updates: JsonObject): JsonObject =
+        JsonObject(mapOf("repo" to JsonPrimitive(projectId), "updates" to updates))
+
+    private fun repoIdOf(result: JsonObject, method: String): String =
+        (result["repo"] as? JsonObject)?.string("id") ?: result.string("id")
+            ?: throw OrcaRemoteException("$method named no repo")
+
+    private fun worktreeParams(worktreeId: String, lineStats: Boolean = false): JsonObject =
+        JsonObject(
+            buildMap {
+                put("worktree", JsonPrimitive(worktreeId))
+                if (lineStats) put("includeLineStats", JsonPrimitive(true))
+            }
+        )
+
+    private fun fileParams(worktreeId: String, path: String): JsonObject =
+        JsonObject(mapOf("worktree" to JsonPrimitive(worktreeId), "filePath" to JsonPrimitive(path)))
+
+    // The files git.status lists, logged when the answer carries no files array (D.7: the shape is
+    // hand-written, a host that answers differently reads as no changes, loudly logged).
+    private suspend fun changedPaths(worktreeId: String): List<String> =
+        statusEntries(host.call("git.status", worktreeParams(worktreeId)), worktreeId)
+            .mapNotNull { it.string("path") }
+
+    private fun statusEntries(status: JsonObject, worktreeId: String): List<JsonObject> {
+        val entries = (status["files"] as? JsonArray) ?: (status["entries"] as? JsonArray)
+        if (entries == null) {
+            Log.w(TAG, "git.status for $worktreeId carried no files array; the worktree reads as unchanged")
+            return emptyList()
+        }
+        return entries.mapNotNull { it as? JsonObject }
+    }
+
+    private suspend fun diffOf(worktreeId: String, path: String): String {
+        val params = fileParams(worktreeId, path).toMutableMap().also { it["staged"] = JsonPrimitive(false) }
+        val diff = host.call("git.diff", JsonObject(params))
+        return (diff["diff"] as? JsonPrimitive)?.content
+            ?: (diff["patch"] as? JsonPrimitive)?.content
+            ?: ""
+    }
+
+    private fun changeStatus(status: String?, path: String): ChangeStatus = when (status) {
+        "added", "untracked" -> ChangeStatus.ADDED
+        "deleted" -> ChangeStatus.DELETED
+        "renamed" -> ChangeStatus.RENAMED
+        "modified" -> ChangeStatus.MODIFIED
+        else -> {
+            Log.w(TAG, "the file $path carried the unknown status '$status'; it reads as modified")
+            ChangeStatus.MODIFIED
+        }
+    }
 
     // The fold a write addresses: the conversation the screens opened, holding the fence, the
     // revisions and the options the write's fields name.
@@ -283,6 +484,9 @@ class RemoteOrcaClient(
 
     private companion object {
         const val TAG = "RemoteOrcaClient"
+
+        // The bounded wait for the fleet to carry the agent a launch started.
+        const val LAUNCH_JOIN_NANOS = 10_000_000_000L
 
         // The fingerprint method names the host computes the payload fingerprint with: the RPC name
         // for the send and the cancel, the domain name for the two answers (docs/PROTOCOL.md

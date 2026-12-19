@@ -349,6 +349,170 @@ class RemoteOrcaClientTest {
     }
 
     @Test
+    fun `the changes flow reads git status and git diff per file`() {
+        val recordings = loadRecordings() + mapOf(
+            "git.status" to JsonObject(
+                mapOf(
+                    "files" to JsonArray(
+                        listOf(
+                            JsonObject(
+                                mapOf(
+                                    "path" to JsonPrimitive("src/a.kt"),
+                                    "status" to JsonPrimitive("modified"),
+                                    "additions" to JsonPrimitive(1),
+                                    "deletions" to JsonPrimitive(1),
+                                )
+                            )
+                        )
+                    )
+                )
+            ),
+            "git.diff" to JsonObject(mapOf("diff" to JsonPrimitive("@@ -1 +1 @@\n-old\n+new"))),
+        )
+        val (server, client, scope) = harness(recordings)
+        try {
+            val collected = scope.launch { client.snapshot.collect {} }
+            runBlocking {
+                withTimeout(TIMEOUT_MS) { client.connection.first { it.state == ConnectionState.CONNECTED } }
+                val changes = withTimeout(TIMEOUT_MS) { client.changes("w1").first() }
+                assertEquals(1, changes.size)
+                assertEquals("src/a.kt", changes[0].path)
+                assertEquals(io.lakio.dorsal.domain.ChangeStatus.MODIFIED, changes[0].status)
+                assertEquals("@@ -1 +1 @@\n-old\n+new", changes[0].patch)
+            }
+            collected.cancel()
+        } finally {
+            scope.cancel()
+            server.stop()
+        }
+    }
+
+    @Test
+    fun `the commit stages the changed files, commits and pushes`() {
+        val recordings = loadRecordings() + mapOf(
+            "git.status" to JsonObject(
+                mapOf(
+                    "files" to JsonArray(
+                        listOf(JsonObject(mapOf("path" to JsonPrimitive("src/a.kt"), "status" to JsonPrimitive("modified"))))
+                    )
+                )
+            ),
+            "git.stage" to JsonObject(emptyMap()),
+            "git.commit" to JsonObject(emptyMap()),
+            "git.push" to JsonObject(emptyMap()),
+        )
+        val (server, client, scope) = harness(recordings)
+        try {
+            val collected = scope.launch { client.snapshot.collect {} }
+            runBlocking {
+                withTimeout(TIMEOUT_MS) { client.connection.first { it.state == ConnectionState.CONNECTED } }
+                client.commitAndPush("w1", "the message")
+                assertEquals(1, server.requestCount("git.stage"))
+                assertEquals(1, server.requestCount("git.commit"))
+                assertEquals(1, server.requestCount("git.push"))
+                assertEquals("the message", server.lastParams("git.commit")?.get("message")?.jsonPrimitive?.content)
+            }
+            collected.cancel()
+        } finally {
+            scope.cancel()
+            server.stop()
+        }
+    }
+
+    @Test
+    fun `the clone reads the default parent and answers the repo id`() {
+        val recordings = loadRecordings() + mapOf(
+            "repo.defaultCreateParent" to JsonObject(mapOf("defaultParent" to JsonPrimitive("/repos"))),
+            "repo.clone" to JsonObject(
+                mapOf("repo" to JsonObject(mapOf("id" to JsonPrimitive("r1"), "displayName" to JsonPrimitive("r"))))
+            ),
+        )
+        val (server, client, scope) = harness(recordings)
+        try {
+            val collected = scope.launch { client.snapshot.collect {} }
+            runBlocking {
+                withTimeout(TIMEOUT_MS) { client.connection.first { it.state == ConnectionState.CONNECTED } }
+                assertEquals("r1", client.cloneProject("https://github.com/o/r"))
+                assertEquals("/repos", server.lastParams("repo.clone")?.get("destination")?.jsonPrimitive?.content)
+            }
+            collected.cancel()
+        } finally {
+            scope.cancel()
+            server.stop()
+        }
+    }
+
+    @Test
+    fun `the launch answers the session id the receipt names`() {
+        val recordings = loadRecordings() + mapOf(
+            "agent.launch" to JsonObject(
+                mapOf(
+                    "outcome" to JsonPrimitive("started"),
+                    "worktreeId" to JsonPrimitive("w9"),
+                    "receipt" to JsonObject(mapOf("sessionId" to JsonPrimitive("s9"))),
+                )
+            ),
+        )
+        val (server, client, scope) = harness(recordings)
+        try {
+            val collected = scope.launch { client.snapshot.collect {} }
+            runBlocking {
+                withTimeout(TIMEOUT_MS) { client.connection.first { it.state == ConnectionState.CONNECTED } }
+                val spec = io.lakio.dorsal.domain.AgentLaunch(
+                    projectId = "p1",
+                    baseBranch = "main",
+                    kind = io.lakio.dorsal.domain.AgentKind.CHAT,
+                    agentType = "claude",
+                    model = null,
+                    prompt = "go",
+                )
+                assertEquals("s9", client.launch(spec))
+            }
+            collected.cancel()
+        } finally {
+            scope.cancel()
+            server.stop()
+        }
+    }
+
+    @Test
+    fun `the rename reaches repo update with the display name`() {
+        val recordings = loadRecordings() + ("repo.update" to JsonObject(emptyMap()))
+        val (server, client, scope) = harness(recordings)
+        try {
+            val collected = scope.launch { client.snapshot.collect {} }
+            runBlocking {
+                withTimeout(TIMEOUT_MS) { client.connection.first { it.state == ConnectionState.CONNECTED } }
+                client.renameProject("p1", "The new name")
+                val params = checkNotNull(server.lastParams("repo.update"))
+                val updates = checkNotNull(params["updates"]).jsonObject
+                assertEquals("The new name", updates["displayName"]?.jsonPrimitive?.content)
+            }
+            collected.cancel()
+        } finally {
+            scope.cancel()
+            server.stop()
+        }
+    }
+
+    // The harness the write tests share: the fake server, the client and its scope, ready to collect.
+    private fun harness(
+        recordings: Map<String, JsonObject>,
+    ): Triple<FakeOrcaServer, RemoteOrcaClient, CoroutineScope> {
+        val server = FakeOrcaServer(generateX25519KeyPair(), recordings)
+        val url = server.start(connections = 1)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val vault = FakeCredentialVault()
+        vault.putToken(INSTANCE_ID, "integration-test-token")
+        val client = RemoteOrcaClient(
+            Instance(INSTANCE_ID, "Desk", url, server.desktopPublicKeyB64, null, null),
+            vault,
+            scope
+        )
+        return Triple(server, client, scope)
+    }
+
+    @Test
     fun `the backoff doubles from 500ms and caps at 60s`() {
         assertEquals(500L, backoffMillis(0))
         assertEquals(1000L, backoffMillis(1))
