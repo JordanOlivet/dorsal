@@ -35,7 +35,7 @@ None declared yet: no measurement protocol exists. The candidates are named in `
 
 ## Architecture
 
-Written in `docs/ARCHITECTURE.md`; the skeleton compiles (R-1.2): one `MainActivity`, the root composable `ui/DorsalApp.kt`, the theme; the other packages appear with their first file. The deliverables sit at the repository root: `app/` (the Android app), `tools/` (the check), `docs/`; no `bridge/` (ADR-003).
+Written in `docs/ARCHITECTURE.md`; the skeleton compiles (R-1.2) and the domain and the demo mode are in place (R-1.3): one `MainActivity`, the root composable `ui/DorsalApp.kt`, the theme, the `domain` model with its `OrcaClient` contract, and the demo's scripted fleet in `data/demo`; the other packages appear with their first file. The deliverables sit at the repository root: `app/` (the Android app), `tools/` (the check), `docs/`; no `bridge/` (ADR-003).
 
 - One `app` module, the layers as packages: `domain` and `protocol` are pure Kotlin (no Android import, tested on the JVM, guarded by `LayerImportsTest` — ADR-006), `data` holds the two `OrcaClient` implementations (demo and remote), the cache and the credential vault, `ui` the Compose screens and view models; one application container wires them by hand (ADR-004).
 - Every screen talks to `OrcaClient`; the demo mode and a paired Orca are switched in the settings.
