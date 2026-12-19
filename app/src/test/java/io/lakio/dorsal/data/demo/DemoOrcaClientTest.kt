@@ -80,11 +80,14 @@ class DemoOrcaClientTest {
     @Test
     fun `interrupting stops the agent and the writing under way`() = runTest {
         val client = client(this)
+        val writing = requireNotNull(demoFleet(now).agents.single { it.sessionId == "nw-a1" }.writing)
         val events = mutableListOf<ConversationEvent>()
         val job = launch { client.conversation("nw-a1").collect { events += it } }
         advanceTimeBy(MID_STREAM_MS)
         val midStream = events.size
         assertTrue(midStream > 1, "the writing never started")
+        // The writing is under way, not finished: the interrupt has something to stop.
+        assertTrue(streamedText(events).length < writing.text.length, "the writing finished before the interrupt")
 
         client.interrupt("nw-a1")
         advanceUntilIdle()
@@ -116,11 +119,12 @@ class DemoOrcaClientTest {
     @Test
     fun `sending while the agent is writing streams the reply`() = runTest {
         val client = client(this)
-        val script = demoFleet(now).agents.single { it.sessionId == "nw-a1" }
-        val writingId = requireNotNull(script.writing).itemId
+        val writing = requireNotNull(demoFleet(now).agents.single { it.sessionId == "nw-a1" }.writing)
         val events = mutableListOf<ConversationEvent>()
         val job = launch { client.conversation("nw-a1").collect { events += it } }
         advanceTimeBy(MID_STREAM_MS)
+        // A writing that had finished would swallow nothing: the send has to meet one under way.
+        assertTrue(streamedText(events).length < writing.text.length, "the writing finished before the send")
 
         client.send("nw-a1", "keep going")
         advanceUntilIdle()
@@ -129,8 +133,24 @@ class DemoOrcaClientTest {
         // The reply is the message that is not the scripted writing: it must arrive, not be swallowed
         // by the writing that was under way.
         val replies = events.mapNotNull { event -> (event as? ConversationEvent.Item)?.item as? Message }
-            .filter { it.role == Role.ASSISTANT && it.id != writingId }
+            .filter { it.role == Role.ASSISTANT && it.id != writing.itemId }
         assertTrue(replies.isNotEmpty(), "the reply never streamed")
+    }
+
+    @Test
+    fun `a message sent while the launch reports is not cancelled mid-text`() = runTest {
+        val client = client(this)
+
+        val sessionId = client.launch(
+            AgentLaunch("quarry-cli", "main", AgentKind.CHAT, "claude", "claude-sonnet-5-5", "Add a --version flag"),
+        )
+        // Sent inside the report's delay: the agent is already answering when the report comes.
+        client.send(sessionId, "hello")
+        advanceUntilIdle()
+
+        val replies = opened(client, sessionId).filterIsInstance<Message>().filter { it.role == Role.ASSISTANT }
+        // One reply, written to the end: the report does not cancel a message under way to stream over it.
+        assertEquals(1, replies.mapTo(mutableSetOf()) { it.id }.size)
     }
 
     @Test
@@ -235,6 +255,10 @@ class DemoOrcaClientTest {
     private suspend fun opened(client: DemoOrcaClient, agentSessionId: String): List<ConversationItem> =
         (client.conversation(agentSessionId).first() as ConversationEvent.Snapshot).items
 
+    /** The text of the last event: the message under way, growing chunk by chunk. */
+    private fun streamedText(events: List<ConversationEvent>): String =
+        ((events.last() as ConversationEvent.Item).item as Message).text
+
     /** Collects the conversation while [actions] run, on virtual time, and returns the events seen. */
     private suspend fun TestScope.eventsWhile(
         client: DemoOrcaClient,
@@ -250,4 +274,3 @@ class DemoOrcaClientTest {
         return events
     }
 }
-

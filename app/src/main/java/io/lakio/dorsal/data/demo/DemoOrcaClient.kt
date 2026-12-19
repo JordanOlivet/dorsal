@@ -140,10 +140,12 @@ class DemoOrcaClient(
             // The user may have interrupted it before it reported: a stopped agent does not start work.
             if (agent.interrupted) return@launch
             agent.reported = OrcaAgentState.WORKING
-            agent.lastMessage = "Starting in its worktree."
-            agent.updatedAt = clock()
+            // Nor may the report cancel a message under way: an agent answering the user keeps writing it.
+            if (agent.writer == null) {
+                agent.lastMessage = "Starting in its worktree."
+                writeNow(agent, Writing(agent.nextItemId(), REPLY))
+            }
             refresh()
-            writeNow(agent, Writing(agent.nextItemId(), REPLY))
         }
         return sessionId
     }
