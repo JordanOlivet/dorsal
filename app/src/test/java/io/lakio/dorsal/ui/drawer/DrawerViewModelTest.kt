@@ -22,6 +22,10 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.ZoneOffset
+import java.util.TimeZone
 
 /** The drawer's view model: the conversations grouped by project, then by day, and narrowed by query. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -29,10 +33,13 @@ class DrawerViewModelTest {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
     private lateinit var job: Job
+    private lateinit var originalZone: TimeZone
 
     @BeforeEach
     fun setUp() {
         Dispatchers.setMain(UnconfinedTestDispatcher())
+        originalZone = TimeZone.getDefault()
+        TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
     }
 
     @AfterEach
@@ -40,6 +47,7 @@ class DrawerViewModelTest {
         job.cancel()
         scope.cancel()
         Dispatchers.resetMain()
+        TimeZone.setDefault(originalZone)
     }
 
     @Test
@@ -63,6 +71,17 @@ class DrawerViewModelTest {
         assertEquals(listOf("a1"), vm.state.value.groups.single().days.single().agents.map { it.sessionId })
     }
 
+    @Test
+    fun `the days group on the device zone, not on the UTC day`() {
+        TimeZone.setDefault(TimeZone.getTimeZone("GMT+02:00"))
+        // 00:30 on the 19th in the device zone is 22:30 UTC on the 18th: the day is the local one.
+        val localMorningOfTheNextDay = LocalDateTime.of(2026, 12, 19, 0, 30).toInstant(ZoneOffset.ofHours(2)).toEpochMilli()
+
+        val vm = start(fleetWithOneAgentUpdatedAt(localMorningOfTheNextDay))
+
+        assertEquals(listOf(LocalDate.of(2026, 12, 19).toEpochDay()), vm.state.value.groups.single().days.map { it.epochDay })
+    }
+
     /** The view model over the fake fleet, with a collector keeping its state folded. */
     private fun start(fleet: FleetSnapshot): DrawerViewModel {
         val vm = DrawerViewModel(FleetRepository(FakeOrcaClient(fleet), scope))
@@ -84,6 +103,12 @@ class DrawerViewModelTest {
             agent("a3", "w1", "Write the tests", DAY_1_MS),
             agent("a2", "w2", "Ship the release", DAY_1_MS),
         ),
+    )
+
+    private fun fleetWithOneAgentUpdatedAt(at: Long): FleetSnapshot = FleetSnapshot(
+        projects = listOf(Project("one", "one", null, "main", "#2E7D32", null, false, false)),
+        worktrees = listOf(Worktree("w1", "one", "main", "/repos/one", null)),
+        agents = listOf(agent("a1", "w1", "Fix the parser", at)),
     )
 
     private fun agent(id: String, worktreeId: String, title: String, at: Long) = Agent(
