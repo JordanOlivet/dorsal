@@ -9,6 +9,12 @@
     <!-- The agent notifications (R-1.6): asked at runtime on API 33+; the settings show their state. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!-- The opt-in foreground service (ADR-009, R-1.6): it keeps the Orca connection alive while the
+         app is in the background. specialUse: a supervision socket is not a data sync, and the type
+         asks for no periodic limit. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+
     <!-- No backup until the credential vault decides what may leave the device (docs/ARCHITECTURE.md). -->
     <application
         android:name=".DorsalApplication"
@@ -35,6 +41,16 @@
                 <data android:scheme="orca" android:host="pair" />
             </intent-filter>
         </activity>
+
+        <!-- The opt-in watch service (ADR-009): the settings start and stop it, nothing else does. -->
+        <service
+            android:name=".FleetWatchService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Keeps the Orca connection alive while the user supervises agents from the phone" />
+        </service>
     </application>
 
 </manifest>
