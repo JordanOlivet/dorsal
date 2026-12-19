@@ -1,0 +1,76 @@
+package io.lakio.dorsal
+
+import io.lakio.dorsal.data.FakeCredentialVault
+import io.lakio.dorsal.data.demo.DemoOrcaClient
+import io.lakio.dorsal.data.remote.RemoteOrcaClient
+import io.lakio.dorsal.domain.Instance
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+// The source switch (E.9): the container folds the client the settings name — the demo, or the
+// saved instance — and falls back to the demo when the named instance is gone. Robolectric because
+// the container logs through android.util.Log.
+
+@RunWith(RobolectricTestRunner::class)
+class AppContainerTest {
+
+    @get:Rule
+    val temp = TemporaryFolder()
+
+    @Test
+    fun `the source switch swaps the client the container folds`() {
+        val container = AppContainer(temp.root, FakeCredentialVault())
+        try {
+            runBlocking {
+                withTimeout(TIMEOUT_MS) {
+                    assertTrue("the demo should stand first", container.orcaClient.value is DemoOrcaClient)
+                }
+                container.instances.upsert(instance("inst-1"))
+                container.settings.update { it.copy(activeSource = "inst-1") }
+                withTimeout(TIMEOUT_MS) {
+                    assertTrue("the named instance should build a remote client", container.orcaClient.first { it is RemoteOrcaClient } is RemoteOrcaClient)
+                }
+                container.settings.update { it.copy(activeSource = null) }
+                withTimeout(TIMEOUT_MS) {
+                    assertTrue("the demo should stand again", container.orcaClient.first { it is DemoOrcaClient } is DemoOrcaClient)
+                }
+            }
+        } finally {
+            container.scope.cancel()
+        }
+    }
+
+    @Test
+    fun `the instance the settings name but that is gone falls back to the demo`() {
+        val container = AppContainer(temp.root, FakeCredentialVault())
+        try {
+            runBlocking {
+                container.instances.upsert(instance("inst-1"))
+                container.settings.update { it.copy(activeSource = "inst-1") }
+                withTimeout(TIMEOUT_MS) {
+                    container.orcaClient.first { it is RemoteOrcaClient }
+                }
+                container.instances.remove("inst-1")
+                withTimeout(TIMEOUT_MS) {
+                    assertTrue("the gone instance should fall back to the demo", container.orcaClient.first { it is DemoOrcaClient } is DemoOrcaClient)
+                }
+            }
+        } finally {
+            container.scope.cancel()
+        }
+    }
+
+    private fun instance(id: String) = Instance(id, "Desk", "ws://127.0.0.1:9/", "key", null, null)
+
+    private companion object {
+        const val TIMEOUT_MS = 10_000L
+    }
+}

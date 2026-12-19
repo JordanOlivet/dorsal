@@ -31,7 +31,7 @@ class DorsalAppTest {
     @get:Rule
     val composeRule = createComposeRule()
 
-    private fun container() = AppContainer(RuntimeEnvironment.getApplication())
+    private fun container() = AppContainer(RuntimeEnvironment.getApplication().filesDir)
 
     @Test
     fun `the first launch shows the welcome, pairing disabled`() {

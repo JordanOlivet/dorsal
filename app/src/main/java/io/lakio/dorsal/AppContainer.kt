@@ -1,26 +1,42 @@
 package io.lakio.dorsal
 
-import android.content.Context
 import android.util.Log
+import io.lakio.dorsal.data.AndroidCredentialVault
+import io.lakio.dorsal.data.CredentialVault
 import io.lakio.dorsal.data.FleetRepository
+import io.lakio.dorsal.data.InstanceStore
 import io.lakio.dorsal.data.SettingsStore
+import io.lakio.dorsal.data.SnapshotCache
 import io.lakio.dorsal.data.demo.DemoOrcaClient
+import io.lakio.dorsal.data.remote.RemoteOrcaClient
+import io.lakio.dorsal.domain.Instance
 import io.lakio.dorsal.domain.OrcaClient
+import java.io.File
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import java.io.File
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.stateIn
 
 /**
  * The manual injection container (ADR-004): one instance per process, built by [DorsalApplication].
  * It holds the client's scope — whose handler keeps one failed coroutine from taking the app down
- * (R-1.3's review) — the settings, the demo client and the repository the view models read.
+ * (R-1.3's review) — the settings, the instance store, the credential vault and the client the
+ * repository folds.
  *
- * The source switch lives here too: the settings name the source, and the paired one arrives with
- * R-1.5, so until then the demo is the only client the container can build.
+ * The source switch lives here (E.9): the settings name the source — the demo, or a saved instance
+ * — and the repository folds the client the name picks. A remote client is built once per instance
+ * and endpoint; when the source moves away, the repository stops folding it and its connection
+ * ends with the snapshot collection.
  */
-class AppContainer(context: Context) {
+class AppContainer(
+    private val filesDir: File,
+    vault: CredentialVault? = null,
+) {
 
     val scope: CoroutineScope = CoroutineScope(
         SupervisorJob() + Dispatchers.Default + CoroutineExceptionHandler { _, error ->
@@ -28,14 +44,49 @@ class AppContainer(context: Context) {
         },
     )
 
-    val settings: SettingsStore = SettingsStore(File(context.filesDir, SETTINGS_FILE), scope)
+    val settings: SettingsStore = SettingsStore(File(filesDir, SETTINGS_FILE), scope)
 
-    val orcaClient: OrcaClient = DemoOrcaClient(scope)
+    val instances: InstanceStore = InstanceStore(File(filesDir, INSTANCES_FILE), scope)
+
+    private val credentials: CredentialVault = vault ?: AndroidCredentialVault(File(filesDir, VAULT_FILE), scope)
+
+    private val demo: OrcaClient = DemoOrcaClient(scope)
+
+    // The remote clients, by instance and endpoint: a re-pairing that moves the endpoint builds a
+    // new one, the old client's connection ending when the repository stops folding it.
+    private val remoteClients = mutableMapOf<String, RemoteOrcaClient>()
+
+    /** The client the repository folds: the demo, or the paired instance the settings name. */
+    val orcaClient: StateFlow<OrcaClient> = combine(settings.settings, instances.instances) { appSettings, saved ->
+        val sourceId = appSettings.activeSource
+        if (sourceId == null) {
+            demo
+        } else {
+            saved.singleOrNull { it.id == sourceId }?.let { remoteFor(it) } ?: run {
+                Log.w(TAG, "the settings name the instance $sourceId, which is gone; the demo stands")
+                demo
+            }
+        }
+    }.distinctUntilChanged().stateIn(scope, SharingStarted.Eagerly, demo)
 
     val fleet: FleetRepository = FleetRepository(orcaClient, scope)
+
+    private fun remoteFor(instance: Instance): RemoteOrcaClient {
+        val key = "${instance.id}@${instance.endpoint}"
+        return remoteClients.getOrPut(key) {
+            RemoteOrcaClient(
+                instance,
+                credentials,
+                scope,
+                SnapshotCache(File(filesDir, "snapshot-${instance.id}.json"), scope),
+            )
+        }
+    }
 
     private companion object {
         const val TAG = "AppContainer"
         const val SETTINGS_FILE = "settings.json"
+        const val INSTANCES_FILE = "instances.json"
+        const val VAULT_FILE = "vault.bin"
     }
 }

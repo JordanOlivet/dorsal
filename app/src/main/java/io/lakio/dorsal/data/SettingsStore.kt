@@ -13,12 +13,15 @@ import java.io.File
 // The app's own preferences (decision D.5, R-1.4): a JSON file in the private files, like the
 // instance store docs/ARCHITECTURE.md describes, so the choices survive a relaunch.
 
-/** The settings Dorsal keeps of its own: the demo gate, the theme and the per-project preferences. */
+/** The settings Dorsal keeps of its own: the demo gate, the theme, the active source and the
+ * per-project preferences. */
 @Serializable
 data class AppSettings(
     /** The welcome passed with the demo; the paired source arrives with R-1.5. */
     val demoAccepted: Boolean = false,
     val themeMode: ThemeModeSetting = ThemeModeSetting.SYSTEM,
+    /** The source the fleet comes from (E.9): null is the demo, an instance id a paired host. */
+    val activeSource: String? = null,
     /** The projects the selector pins first, Dorsal-side preferences (docs/ARCHITECTURE.md). */
     val pinnedProjectIds: Set<String> = emptySet(),
     /** The per-project defaults and switches, keyed by project id (docs/SPEC.md, screen 5). */

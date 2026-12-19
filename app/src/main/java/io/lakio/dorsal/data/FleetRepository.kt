@@ -3,68 +3,86 @@ package io.lakio.dorsal.data
 import io.lakio.dorsal.domain.AgentLaunch
 import io.lakio.dorsal.domain.ApprovalIntent
 import io.lakio.dorsal.domain.Connection
+import io.lakio.dorsal.domain.ConnectionState
 import io.lakio.dorsal.domain.ConversationEvent
 import io.lakio.dorsal.domain.FileChange
 import io.lakio.dorsal.domain.FleetSnapshot
 import io.lakio.dorsal.domain.InstalledAgent
 import io.lakio.dorsal.domain.OrcaClient
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 
 /**
  * Folds the client's snapshot into a [StateFlow] so a screen arriving late sees the fleet at once
- * (docs/ARCHITECTURE.md "Data flow"). The reads and the writes pass through: the repository adds no
- * logic of its own, and the view models derive their screen states from [snapshot].
+ * (docs/ARCHITECTURE.md "Data flow"). The repository folds the source the container names — the
+ * demo or a paired instance — so switching the source swaps the client underneath it (E.9); the
+ * reads and the writes pass through to the current client, and the repository adds no logic of its
+ * own. The view models derive their screen states from [snapshot] and do not know the source.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class FleetRepository(
-    private val client: OrcaClient,
+    client: StateFlow<OrcaClient>,
     scope: CoroutineScope,
 ) {
+    constructor(client: OrcaClient, scope: CoroutineScope) : this(MutableStateFlow(client), scope)
 
-    val snapshot: StateFlow<FleetSnapshot> = client.snapshot.stateIn(
-        scope = scope,
-        started = SharingStarted.Eagerly,
-        initialValue = FleetSnapshot(emptyList(), emptyList(), emptyList()),
-    )
+    private val current = client
 
-    val installedAgents: Flow<List<InstalledAgent>> = client.installedAgents
+    val snapshot: StateFlow<FleetSnapshot> = client
+        .flatMapLatest { it.snapshot }
+        .stateIn(
+            scope = scope,
+            started = SharingStarted.Eagerly,
+            initialValue = FleetSnapshot(emptyList(), emptyList(), emptyList()),
+        )
 
-    val connection: StateFlow<Connection> = client.connection
+    val installedAgents: Flow<List<InstalledAgent>> = client.flatMapLatest { it.installedAgents }
 
-    fun conversation(agentSessionId: String): Flow<ConversationEvent> = client.conversation(agentSessionId)
+    val connection: StateFlow<Connection> = client
+        .flatMapLatest { it.connection }
+        .stateIn(
+            scope = scope,
+            started = SharingStarted.Eagerly,
+            initialValue = Connection(ConnectionState.CONNECTING),
+        )
 
-    fun changes(worktreeId: String): Flow<List<FileChange>> = client.changes(worktreeId)
+    fun conversation(agentSessionId: String): Flow<ConversationEvent> = current.value.conversation(agentSessionId)
 
-    suspend fun send(agentSessionId: String, text: String) = client.send(agentSessionId, text)
+    fun changes(worktreeId: String): Flow<List<FileChange>> = current.value.changes(worktreeId)
+
+    suspend fun send(agentSessionId: String, text: String) = current.value.send(agentSessionId, text)
 
     suspend fun respondToApproval(agentSessionId: String, approvalItemId: String, intent: ApprovalIntent) =
-        client.respondToApproval(agentSessionId, approvalItemId, intent)
+        current.value.respondToApproval(agentSessionId, approvalItemId, intent)
 
     suspend fun respondToQuestion(agentSessionId: String, questionItemId: String, answer: String) =
-        client.respondToQuestion(agentSessionId, questionItemId, answer)
+        current.value.respondToQuestion(agentSessionId, questionItemId, answer)
 
-    suspend fun launch(spec: AgentLaunch): String = client.launch(spec)
+    suspend fun launch(spec: AgentLaunch): String = current.value.launch(spec)
 
-    suspend fun interrupt(agentSessionId: String) = client.interrupt(agentSessionId)
+    suspend fun interrupt(agentSessionId: String) = current.value.interrupt(agentSessionId)
 
-    suspend fun restart(agentSessionId: String) = client.restart(agentSessionId)
+    suspend fun restart(agentSessionId: String) = current.value.restart(agentSessionId)
 
-    suspend fun setProjectBaseBranch(projectId: String, branch: String) = client.setProjectBaseBranch(projectId, branch)
+    suspend fun setProjectBaseBranch(projectId: String, branch: String) = current.value.setProjectBaseBranch(projectId, branch)
 
-    suspend fun discardChanges(worktreeId: String) = client.discardChanges(worktreeId)
+    suspend fun discardChanges(worktreeId: String) = current.value.discardChanges(worktreeId)
 
-    suspend fun commitAndPush(worktreeId: String, message: String) = client.commitAndPush(worktreeId, message)
+    suspend fun commitAndPush(worktreeId: String, message: String) = current.value.commitAndPush(worktreeId, message)
 
-    suspend fun mergePullRequest(worktreeId: String) = client.mergePullRequest(worktreeId)
+    suspend fun mergePullRequest(worktreeId: String) = current.value.mergePullRequest(worktreeId)
 
-    suspend fun cloneProject(url: String): String = client.cloneProject(url)
+    suspend fun cloneProject(url: String): String = current.value.cloneProject(url)
 
-    suspend fun addProjectFolder(path: String): String = client.addProjectFolder(path)
+    suspend fun addProjectFolder(path: String): String = current.value.addProjectFolder(path)
 
-    suspend fun renameProject(projectId: String, name: String) = client.renameProject(projectId, name)
+    suspend fun renameProject(projectId: String, name: String) = current.value.renameProject(projectId, name)
 
-    suspend fun setProjectHidden(projectId: String, hidden: Boolean) = client.setProjectHidden(projectId, hidden)
+    suspend fun setProjectHidden(projectId: String, hidden: Boolean) = current.value.setProjectHidden(projectId, hidden)
 }
