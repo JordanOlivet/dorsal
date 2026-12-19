@@ -14,6 +14,7 @@ import io.lakio.dorsal.domain.AgentEventKind
 import io.lakio.dorsal.domain.AgentState
 import io.lakio.dorsal.domain.FleetEvents
 import io.lakio.dorsal.domain.FleetSnapshot
+import io.lakio.dorsal.domain.OrcaClient
 import io.lakio.dorsal.domain.Project
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.launchIn
@@ -41,24 +42,27 @@ class FleetNotifier(
 
     private val manager = context.getSystemService(NotificationManager::class.java)
     private var baseline: FleetSnapshot? = null
-    private var baselineSource: String? = null
+    private var baselineClient: OrcaClient? = null
 
     /** What the shade holds per project — agent to kind — so the summary can count it. */
     private val posted = mutableMapOf<String, MutableMap<String, AgentEventKind>>()
     private var disabledLogged = false
 
     fun start() {
-        fleet.snapshot.onEach { onSnapshot(it) }.launchIn(scope)
+        fleet.taggedSnapshot.onEach { (client, snapshot) -> onSnapshot(client, snapshot) }.launchIn(scope)
     }
 
-    private fun onSnapshot(snapshot: FleetSnapshot) {
-        // The repository stands an empty snapshot until the client's first emission: anchoring it
-        // would fire the fleet that follows as agents that merely appeared. The first real one anchors.
+    private fun onSnapshot(client: OrcaClient, snapshot: FleetSnapshot) {
+        // The cache stands in at the launch, marked stale: it is not the live fleet, and anchoring
+        // it would fire the first live fold as the changes of an unknown age (R-1.6 review). The
+        // repository's placeholder is empty. The first real, live snapshot anchors — and a client
+        // change re-anchors on the client the snapshot carries, never on a setting read at
+        // delivery, where an in-flight emission of the outgoing client would be mislabelled.
+        if (snapshot.stale) return
         if (snapshot.projects.isEmpty() && snapshot.worktrees.isEmpty() && snapshot.agents.isEmpty()) return
-        val source = settings.settings.value.activeSource
-        if (baseline == null || baselineSource != source) {
+        if (baseline == null || baselineClient !== client) {
             baseline = snapshot
-            baselineSource = source
+            baselineClient = client
             posted.clear()
             disabledLogged = false
             return

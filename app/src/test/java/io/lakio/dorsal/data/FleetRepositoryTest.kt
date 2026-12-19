@@ -64,6 +64,27 @@ class FleetRepositoryTest {
     }
 
     @Test
+    fun `the mark follows the source — a switch un-marks it until the new client speaks`() = runTest {
+        val first = FakeOrcaClient()
+        val second = FakeOrcaClient()
+        val source = MutableStateFlow<OrcaClient>(first)
+        val repository = FleetRepository(source, backgroundScope)
+        runCurrent()
+
+        first.fleet.value = fleetOf("p1", "First")
+        runCurrent()
+        assertTrue(repository.snapshotReceived.value)
+
+        source.value = second
+        runCurrent()
+        assertFalse(repository.snapshotReceived.value, "the switch left the old mark standing")
+
+        second.fleet.value = fleetOf("p2", "Second")
+        runCurrent()
+        assertTrue(repository.snapshotReceived.value)
+    }
+
+    @Test
     fun `the reads and the writes reach the client`() = runTest {
         val client = FakeOrcaClient()
         val repository = FleetRepository(client, backgroundScope)

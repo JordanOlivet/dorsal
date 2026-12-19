@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 
@@ -40,12 +41,28 @@ class FleetRepository(
 
     private val received = MutableStateFlow(false)
 
-    /** True from the client's first emission on: before it, the screens show the loading state. */
+    /** True from the client's first emission on: before it, the screens show the loading state.
+     * A source switch un-marks it — the new client has not spoken, and the screens owe the loading
+     * state again (R-1.6 review). */
     val snapshotReceived: StateFlow<Boolean> = received.asStateFlow()
 
-    val snapshot: StateFlow<FleetSnapshot> = client
-        .flatMapLatest { it.snapshot }
+    // The snapshot tagged with the client that produced it: the notifier re-anchors on a client
+    // change without reading the settings at delivery time, where an in-flight emission of the
+    // outgoing client would be mislabelled and the two fleets compared (R-1.6 review).
+    val taggedSnapshot: StateFlow<Pair<OrcaClient, FleetSnapshot>> = client
+        .flatMapLatest { folded ->
+            received.value = false
+            folded.snapshot.map { folded to it }
+        }
         .onEach { received.value = true }
+        .stateIn(
+            scope = scope,
+            started = SharingStarted.Eagerly,
+            initialValue = client.value to FleetSnapshot(emptyList(), emptyList(), emptyList()),
+        )
+
+    val snapshot: StateFlow<FleetSnapshot> = taggedSnapshot
+        .map { it.second }
         .stateIn(
             scope = scope,
             started = SharingStarted.Eagerly,
