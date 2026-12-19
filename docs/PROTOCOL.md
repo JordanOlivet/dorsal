@@ -97,7 +97,7 @@ Sources: `mobile/src/transport/rpc/rpc-wire-types.ts`, `src/shared/remote-runtim
 
 - One socket per instance carries every request and subscription.
 - Terminal output travels in binary frames with an opcode protocol (output, snapshot, resize, ack, input-ack, set-output-paused…), with credit-based backpressure (`terminal.ackOutput`) (`src/shared/terminal/stream/terminal-stream-protocol.ts`). Dorsal's MVP does not subscribe to raw terminal output (no terminal emulator); it reads transcripts.
-- On reconnect the handshake and the auth run again, then the client replays its subscriptions (`mobile/terminal-output-streaming-findings.md`). Orca's app backs off from 500 ms to 60 s, then trickles (`rpc-client-reconnect-schedule.ts`); Dorsal does the same.
+- On reconnect the handshake and the auth run again, then the client replays its subscriptions (`mobile/terminal-output-streaming-findings.md`). Orca's app backs off from 500 ms to 60 s, then trickles (`rpc-client-reconnect-schedule.ts`); Dorsal backs off the same way, doubling to 60 s and keeping retrying — Orca's schedule caps at twelve attempts, then trickles.
 
 ## 7. The methods Dorsal uses
 
@@ -134,7 +134,6 @@ Still open, each with the subject that reaches it:
 - The QR scan on a real camera and the Keystore sealing of the device token: the JVM cannot reach either; the device run verifies them.
 - The ticket exchange and the device-key registration in Dorsal: a probe of their own — the token pairs and connects until then, and the vault's device-key path stands ready.
 - The model catalog union: too deep for the MVP, the launch runs on the host's default model — R-2.
-
 - How a terminal agent's error and stopped states show — R-2; the live fleet showed `working`, `done` and `waiting` only, and the R-1.5 probe watched a launch reach `waiting`.
 - The RPC `worktree.rm` selector refuses the workspace-suffixed id the launch names (`selector_not_found`), while the CLI removes the entry by it — the two selector forms differ, R-2 reaches the terminal side.
 - The mapping from an agent's session id to the terminal handle `terminal.send` addresses — `agent.show` answered for a terminal agent; the send itself needs a live interaction, R-2.

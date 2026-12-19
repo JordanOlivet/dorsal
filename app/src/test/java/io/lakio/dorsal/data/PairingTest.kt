@@ -76,6 +76,17 @@ class PairingTest {
         assertNull(vault.token("dev-1"))
     }
 
+    @Test
+    fun `a vault that cannot seal leaves the pairing unpaired`() {
+        vault.sealFails = true
+        val outcome = pairing.pair(
+            link("""{"v":2,"endpoint":"ws://100.64.0.5:6768","deviceToken":"tok","publicKeyB64":"$hostKeyB64","pairedDeviceId":"dev-1"}""")
+        )
+        assertTrue(outcome is PairOutcome.NotPaired)
+        assertEquals(emptyList<String>(), instances.instances.value.map { it.id })
+        assertNull(settings.settings.value.activeSource)
+    }
+
     private fun link(json: String): String =
         "orca://pair?code=${Base64.getUrlEncoder().encodeToString(json.toByteArray(Charsets.UTF_8))}"
 }

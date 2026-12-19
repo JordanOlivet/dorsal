@@ -191,7 +191,7 @@ fun DorsalApp(
             }
             composable(DorsalDestinations.SETTINGS) {
                 val settingsViewModel: SettingsViewModel = viewModel(
-                    factory = SettingsViewModel.factory(container.settings, container.instances),
+                    factory = SettingsViewModel.factory(container.settings, container.instances, container.credentials),
                 )
                 val state by settingsViewModel.state.collectAsState()
                 SettingsScreen(

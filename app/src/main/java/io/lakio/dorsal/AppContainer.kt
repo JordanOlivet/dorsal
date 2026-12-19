@@ -49,7 +49,8 @@ class AppContainer(
 
     val instances: InstanceStore = InstanceStore(File(filesDir, INSTANCES_FILE), scope)
 
-    private val credentials: CredentialVault = vault ?: AndroidCredentialVault(File(filesDir, VAULT_FILE), scope)
+    /** The credential vault: public so the settings can clear an instance's secrets with it. */
+    val credentials: CredentialVault = vault ?: AndroidCredentialVault(File(filesDir, VAULT_FILE), scope)
 
     /** The pairing of a scanned or pasted link (E.10), shared by the welcome and the settings. */
     val pairing: Pairing = Pairing(credentials, instances, settings)
@@ -82,10 +83,16 @@ class AppContainer(
                 instance,
                 credentials,
                 scope,
-                SnapshotCache(File(filesDir, "snapshot-${instance.id}.json"), scope),
+                SnapshotCache(cacheFileFor(instance.id), scope),
             )
         }
     }
+
+    // An instance named by its endpoint carries slashes and colons: the cache file keeps only the
+    // safe characters, so the path always stands under the private files and two instances never
+    // share one cache.
+    internal fun cacheFileFor(instanceId: String): File =
+        File(filesDir, "snapshot-" + instanceId.replace(Regex("[^A-Za-z0-9._-]"), "_") + ".json")
 
     private companion object {
         const val TAG = "AppContainer"

@@ -35,8 +35,8 @@ import kotlinx.serialization.json.jsonPrimitive
 // RemoteConnection — the handshake, the auth, the frame router and the replayed subscriptions — and
 // the client folds the listings into the snapshot, re-reading them on the fleet subscription's
 // frames. A rejection no retry would fix ends at FAILED; a transport failure reconnects with the
-// backoff Orca's app uses. The conversation and the writes land with the rest of R-1.5; until then
-// the members that need them fail loudly instead of pretending to work.
+// backoff Orca's app uses. The conversation folds the journal's bodies (ConversationFold) and the
+// writes carry the mutation envelope (docs/PROTOCOL.md sections 4 and 7).
 
 /** A failure of the remote side that the settings and the screens must show, never swallow. */
 open class OrcaRemoteException(message: String) : Exception(message)
@@ -298,6 +298,8 @@ class RemoteOrcaClient(
         val params = JsonObject(mapOf("sessionId" to JsonPrimitive(agentSessionId)))
         val continued = runCatching { host.call("agentSession.continueInterrupted", params) }
         if (continued.isFailure) {
+            // The first failure stands in the log: the fallback's answer never hides why it stood in.
+            Log.w(TAG, "continueInterrupted failed; the restart-continue stands in", continued.exceptionOrNull())
             host.call("agentSession.restartContinue", params)
         }
     }

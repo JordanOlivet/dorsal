@@ -1,5 +1,6 @@
 package io.lakio.dorsal.protocol.pairing
 
+import java.net.URLEncoder
 import java.util.Base64
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
@@ -86,6 +87,16 @@ class PairingOfferTest {
     @Test
     fun `a code that is not JSON is null`() {
         assertNull(parsePairingLink("orca://pair?code=${encoded("not json")}"))
+    }
+
+    @Test
+    fun `a code a messaging app URL-encoded still parses`() {
+        // Padded base64url, then URL-encoded as a shared link arrives: the padding travels as %3D.
+        val json = """{"v":2,"endpoint":"ws://h:6768","deviceToken":"tok","publicKeyB64":"$hostKeyB64","pairedDeviceId":"dev-1"}"""
+        val padded = Base64.getUrlEncoder().encodeToString(json.toByteArray(Charsets.UTF_8))
+        val code = parsePairingLink("orca://pair?code=" + URLEncoder.encode(padded, "UTF-8"))
+        assertNotNull(code)
+        assertEquals("dev-1", code!!.pairedDeviceId)
     }
 
     private fun encoded(json: String): String =

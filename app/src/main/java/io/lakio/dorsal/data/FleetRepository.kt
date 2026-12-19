@@ -52,9 +52,13 @@ class FleetRepository(
             initialValue = Connection(ConnectionState.CONNECTING),
         )
 
-    fun conversation(agentSessionId: String): Flow<ConversationEvent> = current.value.conversation(agentSessionId)
+    // The conversation and the changes follow the source: a switch cancels the old client's flow
+    // and starts the new one's, so a screen left open never hangs on a dead host.
+    fun conversation(agentSessionId: String): Flow<ConversationEvent> =
+        current.flatMapLatest { it.conversation(agentSessionId) }
 
-    fun changes(worktreeId: String): Flow<List<FileChange>> = current.value.changes(worktreeId)
+    fun changes(worktreeId: String): Flow<List<FileChange>> =
+        current.flatMapLatest { it.changes(worktreeId) }
 
     suspend fun send(agentSessionId: String, text: String) = current.value.send(agentSessionId, text)
 

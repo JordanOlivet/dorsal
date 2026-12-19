@@ -91,6 +91,9 @@ class ConversationFold(private val log: (String) -> Unit = {}) {
     private fun replacePage(frame: JsonObject, agentSessionId: String, worktreeId: String): List<ConversationEvent> {
         itemsById.clear()
         revisionById.clear()
+        // The question options go with the items they answered: a reset that drops an item must not
+        // leave its option ids behind for a write to address.
+        questionOptions.clear()
         upsertAll(frame["page"]?.jsonObject?.get("items"), agentSessionId, worktreeId)
         return listOf(ConversationEvent.Snapshot(itemsById.values.toList()))
     }

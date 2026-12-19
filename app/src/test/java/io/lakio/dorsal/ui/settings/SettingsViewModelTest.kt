@@ -1,5 +1,6 @@
 package io.lakio.dorsal.ui.settings
 
+import io.lakio.dorsal.data.FakeCredentialVault
 import io.lakio.dorsal.data.InstanceStore
 import io.lakio.dorsal.data.SettingsStore
 import io.lakio.dorsal.data.ThemeModeSetting
@@ -41,6 +42,7 @@ class SettingsViewModelTest {
     // The stores read the rule's folder: lazy, so they build once the test runs and the folder exists.
     private val settings by lazy { SettingsStore(File(folder.root, "settings.json"), scope) }
     private val instances by lazy { InstanceStore(File(folder.root, "instances.json"), scope) }
+    private val vault = FakeCredentialVault()
 
     @Before
     fun setUp() {
@@ -110,9 +112,20 @@ class SettingsViewModelTest {
         assertEquals("ws://100.64.0.5:6768", renamed.endpoint)
     }
 
+    @Test
+    fun `removing an instance clears its credential`() {
+        val vm = subscribe()
+        vault.putToken("dev-1", "tok")
+        instances.upsert(instance("dev-1"))
+
+        vm.removeInstance("dev-1")
+
+        assertNull(vault.token("dev-1"))
+    }
+
     /** The view model with a collector keeping its state folded. */
     private fun subscribe(): SettingsViewModel {
-        val vm = SettingsViewModel(settings, instances)
+        val vm = SettingsViewModel(vault, settings, instances)
         job = scope.launch { vm.state.collect { } }
         return vm
     }

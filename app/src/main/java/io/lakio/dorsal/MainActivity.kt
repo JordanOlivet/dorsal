@@ -14,8 +14,8 @@ import io.lakio.dorsal.ui.DorsalApp
 class MainActivity : ComponentActivity() {
 
     // The pairing link an orca://pair VIEW intent carries (E.10). The activity is singleTask, so a
-    // link that arrives while the app runs comes through onNewIntent; a rotation re-reads onCreate's
-    // intent, and the composable clears the link once it has paired it.
+    // link that arrives while the app runs comes through onNewIntent, which replaces the intent: a
+    // rotation re-reads it, and the composable clears the link once it has paired it.
     private var deepLink by mutableStateOf<Uri?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -28,6 +28,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
         deepLink = intent.data
     }
 }

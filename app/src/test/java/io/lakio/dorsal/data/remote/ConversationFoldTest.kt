@@ -64,6 +64,19 @@ class ConversationFoldTest {
     }
 
     @Test
+    fun `a reset forgets the question options of the items it no longer holds`() {
+        apply(
+            """{"type":"snapshot","sessionId":"s1","fence":1,"page":{"sessionId":"s1","epoch":"e1","direction":"tail","items":[{"itemId":"q1","revision":1,"sequence":1,"observedAt":1,"body":{"kind":"question","question":"Which branch?","options":[{"id":"opt-main","label":"main"},{"id":"opt-dev","label":"dev"}],"resolution":{"state":"pending","selectedOptionId":null,"resolvedBy":null,"resolvedAt":null}}}],"window":{"oldest":null,"newest":null,"nextCursor":{}},"hasOlder":false,"hasNewer":false}}"""
+        )
+        assertEquals("opt-main", fold.questionOptionId("q1", "main"))
+        apply(
+            """{"type":"reset","sessionId":"s1","reset":"journal_gap","fence":2,"page":{"sessionId":"s1","epoch":"e1","direction":"tail","items":[],"window":{"oldest":null,"newest":null,"nextCursor":{}},"hasOlder":false,"hasNewer":false}}"""
+        )
+        // The item is gone: the answer packs as free text, never the stale option id.
+        assertEquals("main", fold.questionOptionId("q1", "main"))
+    }
+
+    @Test
     fun `an end frame ends the fold`() {
         assertFalse(fold.ended)
         apply("""{"type":"end"}""")

@@ -10,7 +10,9 @@ import javax.crypto.spec.GCMParameterSpec
 // javax.crypto so a JVM test reaches it; the Keystore glue is Android-side and stays thin.
 
 interface CredentialVault {
-    fun putToken(instanceId: String, token: String)
+    /** Seals the token; false when the vault could not (a Keystore failure), so the caller knows
+     *  the credential does not stand and can answer the failure instead of pairing on nothing. */
+    fun putToken(instanceId: String, token: String): Boolean
     fun token(instanceId: String): String?
     fun putDeviceKey(instanceId: String, secret: ByteArray)
     fun deviceKey(instanceId: String): ByteArray?

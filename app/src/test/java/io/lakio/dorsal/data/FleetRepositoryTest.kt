@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -52,10 +53,39 @@ class FleetRepositoryTest {
         val client = FakeOrcaClient()
         val repository = FleetRepository(client, backgroundScope)
 
-        assertEquals(client.conversationFlow, repository.conversation("a1"))
-        assertEquals(client.changesFlow, repository.changes("w1"))
+        // The conversation and the changes follow the source, so they never complete: a collector
+        // reads them, a toList() would hang on the StateFlow that feeds the flatMapLatest.
+        val conversations = mutableListOf<ConversationEvent>()
+        val changes = mutableListOf<List<FileChange>>()
+        backgroundScope.launch { repository.conversation("a1").collect { conversations += it } }
+        backgroundScope.launch { repository.changes("w1").collect { changes += it } }
+        runCurrent()
+        assertEquals(listOf(ConversationEvent.Snapshot(emptyList())), conversations)
+        assertEquals(listOf(emptyList<FileChange>()), changes)
         repository.send("a1", "hello")
         assertEquals("a1" to "hello", client.sent)
+    }
+
+    @Test
+    fun `the conversation follows the source switch`() = runTest {
+        val first = FakeOrcaClient()
+        val second = FakeOrcaClient()
+        first.conversationFlow = flowOf(ConversationEvent.Removed("from-first"))
+        second.conversationFlow = flowOf(ConversationEvent.Removed("from-second"))
+        val source = MutableStateFlow<OrcaClient>(first)
+        val repository = FleetRepository(source, backgroundScope)
+
+        val seen = mutableListOf<ConversationEvent>()
+        backgroundScope.launch { repository.conversation("a1").collect { seen += it } }
+        runCurrent()
+        assertEquals(listOf(ConversationEvent.Removed("from-first")), seen)
+
+        source.value = second
+        runCurrent()
+        assertEquals(
+            listOf(ConversationEvent.Removed("from-first"), ConversationEvent.Removed("from-second")),
+            seen,
+        )
     }
 
     @Test
@@ -92,7 +122,7 @@ class FleetRepositoryTest {
         override val connection: StateFlow<Connection> =
             MutableStateFlow(Connection(ConnectionState.CONNECTED))
 
-        val conversationFlow = flowOf<ConversationEvent>(ConversationEvent.Snapshot(emptyList()))
+        var conversationFlow = flowOf<ConversationEvent>(ConversationEvent.Snapshot(emptyList()))
         override fun conversation(agentSessionId: String): Flow<ConversationEvent> = conversationFlow
 
         val changesFlow = flowOf<List<FileChange>>(emptyList())
