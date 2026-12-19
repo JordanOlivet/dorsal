@@ -15,6 +15,7 @@ import io.lakio.dorsal.domain.InstalledAgent
 import io.lakio.dorsal.domain.LinkedPullRequest
 import io.lakio.dorsal.domain.Project
 import io.lakio.dorsal.domain.Worktree
+import io.lakio.dorsal.ui.components.FleetLoad
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -58,34 +59,24 @@ class ProjectScreenTest {
         assertEquals(listOf("a1"), openedAgents)
     }
 
-    private fun setScreen() {
+    @Test
+    fun `the loading state stands in before the fleet arrives`() {
+        setScreen(sampleState().copy(load = FleetLoad(loading = true)))
+
+        composeRule.onNodeWithText("Loading…").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a project gone from the fleet says so`() {
+        setScreen(sampleState().copy(project = null))
+
+        composeRule.onNodeWithText("This project is no longer in the fleet.").assertIsDisplayed()
+    }
+
+    private fun setScreen(state: ProjectState = sampleState()) {
         composeRule.setContent {
             ProjectScreen(
-                state = ProjectState(
-                    project = Project("p1", "one", null, "main", "#2E7D32", null, false, false),
-                    agents = listOf(
-                        Agent("a1", "w1", AgentKind.CHAT, "claude", null, "The running work", AgentState.RUNNING, 5L, null),
-                    ),
-                    worktrees = listOf(
-                        Worktree(
-                            "w1",
-                            "p1",
-                            "feat/x",
-                            "/repos/one",
-                            LinkedPullRequest(5, "https://github.com/o/r/pull/5", "The dashboard layout"),
-                        ),
-                    ),
-                    changesWaiting = listOf(
-                        Worktree("w1", "p1", "feat/x", "/repos/one", null),
-                    ),
-                    activity = listOf(
-                        Agent("a1", "w1", AgentKind.CHAT, "claude", null, "The running work", AgentState.RUNNING, 5L, null),
-                    ),
-                    pinned = false,
-                    defaults = ProjectDefaults(),
-                    baseBranch = "main",
-                    installed = listOf(InstalledAgent("claude", listOf("opus", "sonnet"))),
-                ),
+                state = state,
                 onTogglePinned = {},
                 onToggleNotifications = {},
                 onSetDefaults = { _, _ -> },
@@ -99,4 +90,30 @@ class ProjectScreenTest {
             )
         }
     }
+
+    private fun sampleState() = ProjectState(
+        project = Project("p1", "one", null, "main", "#2E7D32", null, false, false),
+        agents = listOf(
+            Agent("a1", "w1", AgentKind.CHAT, "claude", null, "The running work", AgentState.RUNNING, 5L, null),
+        ),
+        worktrees = listOf(
+            Worktree(
+                "w1",
+                "p1",
+                "feat/x",
+                "/repos/one",
+                LinkedPullRequest(5, "https://github.com/o/r/pull/5", "The dashboard layout"),
+            ),
+        ),
+        changesWaiting = listOf(
+            Worktree("w1", "p1", "feat/x", "/repos/one", null),
+        ),
+        activity = listOf(
+            Agent("a1", "w1", AgentKind.CHAT, "claude", null, "The running work", AgentState.RUNNING, 5L, null),
+        ),
+        pinned = false,
+        defaults = ProjectDefaults(),
+        baseBranch = "main",
+        installed = listOf(InstalledAgent("claude", listOf("opus", "sonnet"))),
+    )
 }

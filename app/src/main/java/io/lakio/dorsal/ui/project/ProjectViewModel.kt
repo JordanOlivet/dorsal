@@ -14,6 +14,8 @@ import io.lakio.dorsal.domain.FleetSnapshot
 import io.lakio.dorsal.domain.InstalledAgent
 import io.lakio.dorsal.domain.Project
 import io.lakio.dorsal.domain.Worktree
+import io.lakio.dorsal.ui.components.FleetLoad
+import io.lakio.dorsal.ui.components.fleetLoad
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
@@ -41,6 +43,8 @@ data class ProjectState(
     val defaults: ProjectDefaults,
     val baseBranch: String?,
     val installed: List<InstalledAgent>,
+    /** Where the screen stands with the fleet's first data (R-1.6, N.6). */
+    val load: FleetLoad = FleetLoad(loading = false, error = null),
 )
 
 /** The project detail's view model: the snapshot narrowed to one project, the settings of that
@@ -64,12 +68,18 @@ class ProjectViewModel(
             }
         }
 
+    // The connection and the first arrival fold into one input: combine tops out at five flows.
+    private val load = combine(fleet.connection, fleet.snapshotReceived) { connection, received ->
+        fleetLoad(received, connection)
+    }
+
     val state: StateFlow<ProjectState> = combine(
         fleet.snapshot,
         settings.settings,
         changesByWorktree,
         fleet.installedAgents,
-    ) { snapshot, current, changes, installed ->
+        load,
+    ) { snapshot, current, changes, installed, load ->
         val project = snapshot.projects.singleOrNull { it.id == projectId }
         val worktrees = snapshot.worktrees.filter { it.projectId == projectId }
         val agents = snapshot.agents.filter { agent -> worktrees.any { it.id == agent.worktreeId } }
@@ -83,11 +93,15 @@ class ProjectViewModel(
             defaults = current.projectDefaults[projectId] ?: ProjectDefaults(),
             baseBranch = project?.mainBranch,
             installed = installed,
+            load = load,
         )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
-        initialValue = ProjectState(null, emptyList(), emptyList(), emptyList(), emptyList(), false, ProjectDefaults(), null, emptyList()),
+        initialValue = ProjectState(
+            null, emptyList(), emptyList(), emptyList(), emptyList(), false, ProjectDefaults(), null, emptyList(),
+            load = fleetLoad(fleet.snapshotReceived.value, fleet.connection.value),
+        ),
     )
 
     fun togglePinned() {
