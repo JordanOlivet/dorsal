@@ -62,6 +62,7 @@ class FakeOrcaServer(
     private val activeConnections = mutableListOf<Connection>()
 
     private val requestCounts = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicInteger>()
+    private val lastParamsByMethod = java.util.concurrent.ConcurrentHashMap<String, JsonObject>()
 
     val desktopPublicKeyB64: String = Base64.getEncoder().encodeToString(desktopKeyPair.publicKey)
 
@@ -87,6 +88,9 @@ class FakeOrcaServer(
 
     fun requestCount(method: String): Int =
         requestCounts[method]?.get() ?: 0
+
+    // The params of the last request of a method, for the tests that read what the client sent.
+    fun lastParams(method: String): JsonObject? = lastParamsByMethod[method]
 
     private inner class Connection : WebSocketListener() {
         private var session: Session? = null
@@ -233,6 +237,7 @@ class FakeOrcaServer(
                 return
             }
             requestCounts.computeIfAbsent(method) { java.util.concurrent.atomic.AtomicInteger() }.incrementAndGet()
+            lastParamsByMethod[method] = request["params"]?.jsonObject ?: JsonObject(emptyMap())
             val stream = streams[method]
             if (stream != null) {
                 // A subscription: every scripted frame answers with the request id, marked streaming

@@ -1,5 +1,7 @@
 package io.lakio.dorsal.data.remote
 
+import io.lakio.dorsal.domain.ApprovalIntent
+import io.lakio.dorsal.domain.ApprovalItem
 import io.lakio.dorsal.domain.ConversationEvent
 import io.lakio.dorsal.domain.ConversationItem
 import kotlinx.serialization.json.Json
@@ -26,11 +28,37 @@ class ConversationFold(private val log: (String) -> Unit = {}) {
     var ended: Boolean = false
         private set
 
+    /** The fence of the journal the writes expect: the last snapshot or reset the fold saw. */
+    var fence: Int? = null
+        private set
+
     /** The items held so far, in arrival order. */
     val items: List<ConversationItem> get() = itemsById.values.toList()
 
     /** The revision of each held item, for the write targets (E.7c). */
     val revisions: Map<String, Int> get() = revisionById
+
+    /** The revision a write target names, null when the fold never saw the item. */
+    fun revisionOf(itemId: String): Int? = revisionById[itemId]
+
+    /** The option id an approval's intent answers with, null when no held option carries it. */
+    fun approvalOptionId(itemId: String, intent: ApprovalIntent): String? =
+        itemsById[itemId]
+            ?.let { it as? ApprovalItem }
+            ?.approval?.options
+            ?.firstOrNull { it.intent == intent }
+            ?.id
+
+    /** The option id a question's answer names: the held option whose label it is, or the answer
+     *  itself packed, as the host reads a free-text answer (docs/PROTOCOL.md section 7). */
+    fun questionOptionId(itemId: String, answer: String): String {
+        val options = questionOptions[itemId] ?: return answer
+        return options.firstOrNull { it.second == answer }?.first ?: answer
+    }
+
+    // The question option ids, by item: the domain question carries its labels, and a write answers
+    // by the id the host named.
+    private val questionOptions = mutableMapOf<String, List<Pair<String, String>>>()
 
     /** One frame as its events: a snapshot or reset replaces, a batch upserts and removes, an end
      *  ends, an error frame fails the fold with the host's words. */
@@ -38,8 +66,14 @@ class ConversationFold(private val log: (String) -> Unit = {}) {
         val frame = runCatching { JSON.parseToJsonElement(frameText).jsonObject }.getOrNull()
             ?: throw OrcaRemoteException("a conversation frame does not parse")
         return when (frame.string("type")) {
-            "snapshot", "reset" -> replacePage(frame, agentSessionId, worktreeId)
-            "batch" -> applyBatch(frame, agentSessionId, worktreeId)
+            "snapshot", "reset" -> {
+                frame.long("fence")?.let { fence = it.toInt() }
+                replacePage(frame, agentSessionId, worktreeId)
+            }
+            "batch" -> {
+                frame.long("fence")?.let { fence = it.toInt() }
+                applyBatch(frame, agentSessionId, worktreeId)
+            }
             "end" -> {
                 ended = true
                 emptyList()
@@ -91,8 +125,22 @@ class ConversationFold(private val log: (String) -> Unit = {}) {
             val conversationItem = parseRenderItem(item, worktreeId, agentSessionId, log) ?: continue
             itemsById[conversationItem.id] = conversationItem
             item.long("revision")?.let { revisionById[conversationItem.id] = it.toInt() }
+            rememberQuestionOptions(item)
             parsed += conversationItem
         }
         return parsed
+    }
+
+    // The option ids of a question row, so a write answers by the id the host named.
+    private fun rememberQuestionOptions(item: JsonObject) {
+        val body = item["body"] as? JsonObject ?: return
+        if (body.string("kind") != "question") return
+        val itemId = item.string("itemId") ?: return
+        val options = (body["options"] as? JsonArray ?: JsonArray(emptyList())).mapNotNull { element ->
+            val option = element as? JsonObject ?: return@mapNotNull null
+            val id = option.string("id") ?: return@mapNotNull null
+            id to (option.string("label") ?: id)
+        }
+        questionOptions[itemId] = options
     }
 }
