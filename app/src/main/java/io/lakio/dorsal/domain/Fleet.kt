@@ -1,5 +1,7 @@
 package io.lakio.dorsal.domain
 
+import kotlinx.serialization.Serializable
+
 // The Dorsal model (docs/ARCHITECTURE.md "Data model", docs/SPEC.md "The Orca model, as Dorsal shows
 // it"): an instance holds projects, a project holds worktrees, a worktree holds agents, an agent holds
 // a conversation. Pure Kotlin, no Android import (ADR-006, guarded by LayerImportsTest). The fields
@@ -7,6 +9,7 @@ package io.lakio.dorsal.domain
 // switching from the demo to a paired Orca changes nothing above this layer.
 
 /** A paired Orca host. Several can be saved; one is active at a time. */
+@Serializable
 data class Instance(
     val id: String,
     val name: String,
