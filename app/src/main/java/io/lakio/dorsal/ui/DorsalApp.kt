@@ -2,25 +2,59 @@ package io.lakio.dorsal.ui
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
-import io.lakio.dorsal.R
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import io.lakio.dorsal.AppContainer
+import io.lakio.dorsal.ui.navigation.DorsalDestinations
 import io.lakio.dorsal.ui.theme.DorsalTheme
+import io.lakio.dorsal.ui.welcome.WelcomeScreen
 
-/** The app's root composable: the screens and their navigation land here (R-1.4). */
+/**
+ * The app's root composable: the navigation graph of docs/SPEC.md "Screens", started on the welcome
+ * until the demo is accepted. The destinations without their screen yet hold a placeholder, so the
+ * graph compiles and the app navigates while the screens land one commit at a time (R-1.4).
+ */
 @Composable
-fun DorsalApp() {
+fun DorsalApp(container: AppContainer) {
     DorsalTheme {
-        Scaffold { padding ->
-            Box(modifier = Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
-                Text(text = stringResource(R.string.app_name), style = MaterialTheme.typography.headlineMedium)
-            }
+        val navController = rememberNavController()
+        val start = if (container.settings.settings.demoAccepted) {
+            DorsalDestinations.DASHBOARD
+        } else {
+            DorsalDestinations.WELCOME
         }
+        NavHost(navController = navController, startDestination = start) {
+            composable(DorsalDestinations.WELCOME) {
+                WelcomeScreen(
+                    onTryDemo = {
+                        container.settings.update { it.copy(demoAccepted = true) }
+                        navController.navigate(DorsalDestinations.DASHBOARD) {
+                            popUpTo(DorsalDestinations.WELCOME) { inclusive = true }
+                        }
+                    },
+                )
+            }
+            composable(DorsalDestinations.DASHBOARD) { PlaceholderScreen("Dashboard") }
+            composable(DorsalDestinations.PROJECT) { PlaceholderScreen("Project") }
+            composable(DorsalDestinations.CONVERSATION) { PlaceholderScreen("Conversation") }
+            composable(DorsalDestinations.APPROVALS) { PlaceholderScreen("Approvals") }
+            composable(DorsalDestinations.NEW_AGENT) { PlaceholderScreen("New agent") }
+            composable(DorsalDestinations.CHANGES) { PlaceholderScreen("Changes") }
+            composable(DorsalDestinations.ADD_PROJECT) { PlaceholderScreen("Add project") }
+            composable(DorsalDestinations.SETTINGS) { PlaceholderScreen("Settings") }
+        }
+    }
+}
+
+/** A destination whose screen has not landed yet: the graph and its back stack stay whole. */
+@Composable
+private fun PlaceholderScreen(title: String) {
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Text(text = title)
     }
 }
