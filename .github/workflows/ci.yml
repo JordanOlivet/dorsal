@@ -12,13 +12,14 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # Robolectric's Android 17 runtime needs Java 21 or later; AGP needs 17 or later.
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: 21
       - uses: gradle/actions/setup-gradle@v6
-      - uses: astral-sh/setup-uv@v5
+      # setup-uv publishes no bare major tag since v8, so the current major is pinned by its release tag.
+      - uses: astral-sh/setup-uv@v10.4.2
       - name: Run the check
         run: uv run tools/check.py
