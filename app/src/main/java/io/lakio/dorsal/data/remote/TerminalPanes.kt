@@ -42,6 +42,22 @@ data class TerminalPane(
 /** What a pane's exit says of the agent's state beyond what Orca reports. */
 enum class ExitEvidence { ERROR, STOPPED, NONE }
 
+// The panes by the session of the agent row that names them: a terminal write addresses the handle
+// of the agent's pane, and the agent rows are the only place the two listings meet.
+fun panesOfSessions(
+    agents: JsonArray,
+    panes: Map<String, TerminalPane>,
+): Map<String, TerminalPane> {
+    val bySession = mutableMapOf<String, TerminalPane>()
+    for (element in agents) {
+        val agent = element as? JsonObject ?: continue
+        val sessionId = agent.string("orcaSessionId") ?: continue
+        val paneKey = agent.string("paneKey") ?: continue
+        panes[paneKey]?.let { bySession[sessionId] = it }
+    }
+    return bySession
+}
+
 // The panes by the `paneKey` an agent row carries, so the fold joins an agent to its pane. A row
 // with no handle reads as no pane: one Dorsal cannot write to is worse than one it does not know.
 fun parseTerminalPanes(terminals: JsonArray): Map<String, TerminalPane> {
