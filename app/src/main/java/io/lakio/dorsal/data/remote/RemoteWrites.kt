@@ -41,7 +41,7 @@ internal class RemoteWrites(
                     status = changeStatus(entry.string("status"), path),
                     additions = entry.long("added")?.toInt() ?: 0,
                     deletions = entry.long("removed")?.toInt() ?: 0,
-                    patch = diffOf(worktreeId, entry),
+                    patch = diffOf(worktreeId, path, entry),
                 )
             }
         )
@@ -159,8 +159,7 @@ internal class RemoteWrites(
     // file — the entry's staging area picks the side, and a staged rename carries its old path —
     // and buildPatch makes the text the screen parses. A binary file or a refused diff leaves the
     // patch empty, logged with what the host answered.
-    private suspend fun diffOf(worktreeId: String, entry: JsonObject): String {
-        val path = entry.string("path") ?: return ""
+    private suspend fun diffOf(worktreeId: String, path: String, entry: JsonObject): String {
         val staged = entry.string("area") == "staged"
         val params = buildMap {
             put("worktree", JsonPrimitive(worktreeId))

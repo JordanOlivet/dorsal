@@ -3,7 +3,8 @@ package io.lakio.dorsal.domain
 // The unified diff of a changed file (docs/SPEC.md, screen 9): the Changes screen reads it line by
 // line, so the parsing lives in the domain, pure and tested, not in the composable. The live host
 // answers no patch — git.diff carries the two file contents (R-2.5) — so buildPatch turns them
-// into the text parseDiff reads, the diff the official mobile client builds the same way.
+// into the text parseDiff reads: an LCS diff of the official mobile client's preview, with a
+// coarse rewrite standing in past its cell cap, where the client runs an anchored Myers.
 
 /** One line of a unified diff: its kind, its number on the new side when it has one, its text. */
 data class DiffLine(val kind: Kind, val newNumber: Int?, val text: String) {
@@ -177,12 +178,11 @@ private fun renderPatch(originalLines: List<String>, modifiedLines: List<String>
             }
         }
     }
-    val capped = if (lines.size > MAX_PATCH_LINES) {
-        lines.take(MAX_PATCH_LINES) + PatchLine(' ', TRUNCATED_MARKER, null, null)
-    } else {
-        lines
-    }
-    val changes = capped.indices.filter { capped[it].prefix != ' ' }
+    // The cap cuts the lines; the marker stands after the hunks — a notice, not a line of the
+    // diff, so it carries no count in their headers (R-2.5's review).
+    val truncated = lines.size > MAX_PATCH_LINES
+    val body = if (truncated) lines.take(MAX_PATCH_LINES) else lines
+    val changes = body.indices.filter { body[it].prefix != ' ' }
     if (changes.isEmpty()) return ""
     // One range per change with its context, merged when the ranges touch.
     val ranges = mutableListOf<IntRange>()
@@ -203,7 +203,7 @@ private fun renderPatch(originalLines: List<String>, modifiedLines: List<String>
     var oldCursor = 0
     var newCursor = 0
     for (range in ranges) {
-        val hunk = capped.subList(range.first.coerceAtLeast(0), minOf(range.last + 1, capped.size))
+        val hunk = body.subList(range.first.coerceAtLeast(0), minOf(range.last + 1, body.size))
         val oldCount = hunk.count { it.prefix != '+' }
         val newCount = hunk.count { it.prefix != '-' }
         val oldStart = hunk.firstNotNullOfOrNull { it.oldNumber } ?: oldCursor
@@ -213,6 +213,7 @@ private fun renderPatch(originalLines: List<String>, modifiedLines: List<String>
         oldCursor = hunk.lastOrNull { it.oldNumber != null }?.oldNumber ?: oldCursor
         newCursor = hunk.lastOrNull { it.newNumber != null }?.newNumber ?: newCursor
     }
+    if (truncated) builder.append(' ').append(TRUNCATED_MARKER).append('\n')
     return builder.toString()
 }
 

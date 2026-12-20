@@ -191,5 +191,8 @@ class DiffTest {
 
         assertTrue(lines.size <= 20_002, "the patch carries ${lines.size} lines")
         assertTrue(lines.last().contains("truncated"), "the patch ends with ${lines.last()}")
+        // The marker is a notice, not a line of the diff: it stands after the hunks and carries no
+        // count in their headers (R-2.5's review).
+        assertEquals("@@ -1,20000 +0,0 @@", lines.first())
     }
 }

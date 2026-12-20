@@ -229,6 +229,70 @@ class RemoteOrcaClientGitWritesTest {
     }
 
     @Test
+    fun `an unknown diff kind leaves the file listed without a patch`() {
+        val recordings = loadRecordings() + mapOf(
+            "git.status" to gitStatusWith(
+                JsonObject(
+                    mapOf(
+                        "path" to JsonPrimitive("src/a.kt"),
+                        "status" to JsonPrimitive("modified"),
+                        "area" to JsonPrimitive("unstaged"),
+                    )
+                )
+            ),
+            "git.diff" to JsonObject(mapOf("kind" to JsonPrimitive("weird"))),
+        )
+        val (server, client, scope) = harness(recordings)
+        try {
+            val collected = scope.launch { client.snapshot.collect {} }
+            runBlocking {
+                withTimeout(TIMEOUT_MS) { client.connection.first { it.state == ConnectionState.CONNECTED } }
+                val changes = withTimeout(TIMEOUT_MS) { client.changes("w1").first() }
+                assertEquals(1, changes.size)
+                assertEquals("", changes.single().patch)
+            }
+            collected.cancel()
+        } finally {
+            scope.cancel()
+            server.stop()
+        }
+    }
+
+    @Test
+    fun `a text diff without one of its contents reads the missing side as empty`() {
+        val recordings = loadRecordings() + mapOf(
+            "git.status" to gitStatusWith(
+                JsonObject(
+                    mapOf(
+                        "path" to JsonPrimitive("src/a.kt"),
+                        "status" to JsonPrimitive("modified"),
+                        "area" to JsonPrimitive("unstaged"),
+                    )
+                )
+            ),
+            "git.diff" to JsonObject(
+                mapOf(
+                    "kind" to JsonPrimitive("text"),
+                    "originalContent" to JsonPrimitive("one\n"),
+                )
+            ),
+        )
+        val (server, client, scope) = harness(recordings)
+        try {
+            val collected = scope.launch { client.snapshot.collect {} }
+            runBlocking {
+                withTimeout(TIMEOUT_MS) { client.connection.first { it.state == ConnectionState.CONNECTED } }
+                val changes = withTimeout(TIMEOUT_MS) { client.changes("w1").first() }
+                assertEquals("@@ -1 +0,0 @@\n-one\n", changes.single().patch)
+            }
+            collected.cancel()
+        } finally {
+            scope.cancel()
+            server.stop()
+        }
+    }
+
+    @Test
     fun `the commit stages the changed files, commits and pushes`() {
         val recordings = loadRecordings() + mapOf(
             "git.status" to gitStatusWith(

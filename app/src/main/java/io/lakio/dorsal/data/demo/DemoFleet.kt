@@ -442,13 +442,13 @@ private fun linkedPullRequest(number: Int, title: String, url: String): LinkedPu
 
 // The diffs the agents produced: short unified patches, the Changes screen parsing them at R-1.4.
 // Every patch carries its "---/+++/@@" header: parseDiff opens a hunk on "@@" and would read a
-// header-less patch as nothing at all.
+// header-less patch as nothing at all. An empty context line carries its space — a bare empty
+// line is not a line of a unified diff (R-2.5's review).
 private val README_PATCH = """
     |--- a/README.md
     |+++ b/README.md
-    |@@ -1,2 +1,7 @@
+    |@@ -1,1 +1,6 @@
     | # Booking API
-    |
     |+## Endpoints
     |+
     |+- `GET /bookings` lists the bookings of a customer.
@@ -462,7 +462,6 @@ private val LOGIN_TEST_PATCH = """
     |@@ -12,8 +12,14 @@ describe("login", () => {
     |-    expect(router.current).toBe("/dashboard");
     |+    await waitForRoute("/dashboard");
-    |
     |+async function waitForRoute(path: string) {
     |+    await page.waitForURL(`**${'$'}{path}`);
     |+}
