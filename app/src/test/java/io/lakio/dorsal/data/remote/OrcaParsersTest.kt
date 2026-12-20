@@ -48,6 +48,19 @@ class OrcaParsersTest {
     }
 
     @Test
+    fun `an explicit null hiddenAt is not hidden and a zero one is`() {
+        // Dorsal sends null itself when showing a project again, and Orca stamps any number: the
+        // two boundaries the write test anchors on the wire (R-1.6 review).
+        val repos = array(
+            """[{"id":"r5","displayName":"shown","kind":"git","badgeColor":"#1A2B3C","hiddenAt":null},
+                {"id":"r6","displayName":"zero","kind":"git","badgeColor":"#1A2B3C","hiddenAt":0}]"""
+        )
+        val projects = parseProjects(repos, emptyMap()) { }.associateBy { it.id }
+        assertFalse(projects.getValue("r5").hidden, "an explicit null hiddenAt is a shown project")
+        assertTrue(projects.getValue("r6").hidden, "a zero hiddenAt hides, as Orca stamps")
+    }
+
+    @Test
     fun `a folder repo has no owner repo and an invalid colour logs and falls back`() {
         val logs = mutableListOf<String>()
         val repos = array("""[{"id":"r2","displayName":"home","kind":"folder","badgeColor":"nope"}]""")
