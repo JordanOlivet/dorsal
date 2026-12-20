@@ -9,6 +9,7 @@ import io.lakio.dorsal.domain.ConversationEvent
 import io.lakio.dorsal.domain.FleetSnapshot
 import io.lakio.dorsal.domain.Instance
 import io.lakio.dorsal.domain.Message
+import io.lakio.dorsal.domain.ModelOption
 import io.lakio.dorsal.domain.Project
 import io.lakio.dorsal.domain.ToolCall
 import io.lakio.dorsal.protocol.e2ee.generateX25519KeyPair
@@ -21,6 +22,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -108,6 +110,52 @@ class RemoteOrcaClientTest {
             snapshot.projects.forEach {
                 assertTrue("project ${it.id} carried ${it.color}", it.color.matches(COLOR))
             }
+        } finally {
+            scope.cancel()
+            server.stop()
+        }
+    }
+
+    @Test
+    fun `the installed agents carry the models of their catalog`() {
+        val (server, client, scope) = harness(loadRecordings())
+        try {
+            val collecting = scope.launch { client.snapshot.collect { } }
+            runBlocking {
+                withTimeout(TIMEOUT_MS) {
+                    client.connection.first { it.state == ConnectionState.CONNECTED }
+                    val emissions = client.installedAgents.toList()
+                    assertEquals(2, emissions.size)
+                    assertTrue("the first emission carried models", emissions.first().all { it.models.isEmpty() })
+                    val claude = emissions.last().single { it.type == "claude" }
+                    assertEquals(
+                        listOf(ModelOption("claude-opus-5-5", "Opus 5.5"), ModelOption("claude-sonnet-5-5", "Sonnet 5.5")),
+                        claude.models,
+                    )
+                }
+            }
+            collecting.cancel()
+        } finally {
+            scope.cancel()
+            server.stop()
+        }
+    }
+
+    @Test
+    fun `a refused catalog leaves the types and no models`() {
+        val (server, client, scope) = harness(loadRecordings() - "agentSession.modelCatalog")
+        try {
+            val collecting = scope.launch { client.snapshot.collect { } }
+            runBlocking {
+                withTimeout(TIMEOUT_MS) {
+                    client.connection.first { it.state == ConnectionState.CONNECTED }
+                    val emissions = client.installedAgents.toList()
+                    assertEquals(2, emissions.size)
+                    assertTrue("the second emission carried no agent", emissions.last().isNotEmpty())
+                    assertTrue("the models stayed after the refusal", emissions.last().all { it.models.isEmpty() })
+                }
+            }
+            collecting.cancel()
         } finally {
             scope.cancel()
             server.stop()

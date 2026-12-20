@@ -13,10 +13,14 @@ import io.lakio.dorsal.domain.FileChange
 import io.lakio.dorsal.domain.FleetSnapshot
 import io.lakio.dorsal.domain.Instance
 import io.lakio.dorsal.domain.InstalledAgent
+import io.lakio.dorsal.domain.ModelOption
 import io.lakio.dorsal.domain.OrcaClient
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -155,19 +159,58 @@ class RemoteOrcaClient(
 
     override fun changes(worktreeId: String): Flow<List<FileChange>> = writes.changes(worktreeId)
 
-    // The agents the host has installed, with the models each offers. The registered agents read
-    // their ids; the model catalog is a union the MVP does not read, so the models stay empty and
-    // the launch runs on the host's default model (the journal notes it).
+    // The agents the host has installed, with the models each offers: the types emit at once, and
+    // the models follow once each agent's catalog is read. A catalog the host refuses or cannot
+    // list leaves that agent's models empty — the launch runs on its default (docs/PROTOCOL.md
+    // section 7, R-2.3).
     override val installedAgents: Flow<List<InstalledAgent>> = flow {
         val result = host.call("agentSession.agents")
         val agents = result["agents"] as? JsonArray ?: JsonArray(emptyList())
-        emit(
-            agents.mapNotNull { element ->
-                val agent = element as? JsonObject ?: return@mapNotNull null
-                val type = agent.string("id") ?: agent.string("agent") ?: agent.string("name")
-                type?.let { InstalledAgent(it, emptyList()) }
+        val types = agents.mapNotNull { element ->
+            val agent = element as? JsonObject ?: return@mapNotNull null
+            agent.string("id") ?: agent.string("agent") ?: agent.string("name")
+        }
+        emit(types.map { InstalledAgent(it, emptyList()) })
+        val catalogs = coroutineScope {
+            types.map { type -> async { type to catalogOf(type) } }.awaitAll().toMap()
+        }
+        emit(types.map { InstalledAgent(it, catalogs[it].orEmpty()) })
+    }
+
+    // One agent's catalog: the minimum params, then one waiting read when the host answers a
+    // listing still running (docs/PROTOCOL.md section 7). A refusal, a timeout or an empty answer
+    // leaves the models empty and says so in the log: the launch runs on the host's default.
+    private suspend fun catalogOf(type: String): List<ModelOption> {
+        val first = try {
+            host.call("agentSession.modelCatalog", JsonObject(mapOf("agent" to JsonPrimitive(type))))
+        } catch (error: OrcaRemoteException) {
+            Log.w(TAG, "the model catalog for $type could not be read; its launch runs on the host's default", error)
+            return emptyList()
+        }
+        var models = parseModelCatalog(first)
+        if (first.boolean("listingInProgress") == true) {
+            // The listing runs host-side: one waiting read settles it, bounded by the call's timeout.
+            models = try {
+                parseModelCatalog(
+                    host.call(
+                        "agentSession.modelCatalog",
+                        JsonObject(
+                            mapOf(
+                                "agent" to JsonPrimitive(type),
+                                "waitForListing" to JsonPrimitive(true),
+                            )
+                        ),
+                    )
+                )
+            } catch (error: OrcaRemoteException) {
+                Log.w(TAG, "the waiting read of the model catalog for $type did not settle; the provisional rows stand", error)
+                models
             }
-        )
+        }
+        if (models.isEmpty()) {
+            Log.w(TAG, "the model catalog for $type lists no model (${describeCatalog(first)}); its launch runs on the host's default")
+        }
+        return models
     }
 
     // The writes of an agent, chat or terminal. A chat write (E.7c) is a mutation — the envelope
