@@ -19,6 +19,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -62,10 +63,10 @@ class ApprovalsViewModel(private val fleet: FleetRepository) : ViewModel() {
         .distinctUntilChanged()
         .flatMapLatest { ids ->
             if (ids.isEmpty()) {
-                flowOf(Conversations(emptyMap(), null))
+                flowOf(Conversations(emptyMap()))
             } else {
                 merge(*ids.map { fleet.conversationItems(it) }.toTypedArray())
-                    .scan(Conversations(emptyMap(), null)) { folded, outcome -> folded.then(outcome) }
+                    .scan(Conversations(emptyMap())) { folded, outcome -> folded.then(outcome) }
             }
         }
 
@@ -132,11 +133,15 @@ private fun projectOf(snapshot: io.lakio.dorsal.domain.FleetSnapshot, agent: Age
         ?.let { worktree -> snapshot.projects.singleOrNull { it.id == worktree.projectId } }
 
 /** What the needing-you agents' conversations hold: the items by agent, and what the last read
- * that failed said. The error stands until the set of needing-you agents changes, which restarts
- * the fold. */
+ * that failed said.
+ *
+ * The error stands until the set of needing-you agents changes, which restarts the fold: one
+ * collection answers one agent's conversation once, and a read that failed completes it. A terminal
+ * conversation no longer raises — it re-reads on the fleet's movement (RemoteTerminal) — so what
+ * this covers is a chat subscription the host ended with an error frame. */
 private data class Conversations(
     val byAgent: Map<String, List<ConversationItem>>,
-    val readError: String?,
+    val readError: String? = null,
 ) {
     fun then(outcome: ConversationOutcome): Conversations = when (outcome) {
         is ConversationOutcome.Items -> copy(byAgent = byAgent + (outcome.sessionId to outcome.items))
@@ -167,6 +172,7 @@ private fun FleetRepository.conversationItems(agentSessionId: String): Flow<Conv
         }
         .map<List<ConversationItem>, ConversationOutcome> { ConversationOutcome.Items(agentSessionId, it) }
         .catch { error ->
+            if (error is CancellationException) throw error
             emit(
                 ConversationOutcome.Failed(
                     agentSessionId,

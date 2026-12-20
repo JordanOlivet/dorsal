@@ -24,6 +24,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
@@ -117,6 +119,10 @@ class RemoteOrcaClient(
     // approvals screens collect the same conversation, and the writes (E.7c) address the items and
     // the revisions the fold holds.
     override fun conversation(agentSessionId: String): Flow<ConversationEvent> = flow {
+        // The fleet is what knows an agent's kind, and it is null until the first fold: waiting for
+        // it keeps a terminal agent from taking the chat's subscription — which the host leaves
+        // silent for it — and a chat agent from being read as a transcript.
+        fleet.filter { it != null }.first()
         val agent = fleet.value?.agents?.singleOrNull { it.sessionId == agentSessionId }
         if (agent?.kind == AgentKind.TERMINAL) {
             emitAll(
