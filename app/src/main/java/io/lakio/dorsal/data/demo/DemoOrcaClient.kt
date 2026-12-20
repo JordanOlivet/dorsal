@@ -14,6 +14,7 @@ import io.lakio.dorsal.domain.FileChange
 import io.lakio.dorsal.domain.FleetSnapshot
 import io.lakio.dorsal.domain.InstalledAgent
 import io.lakio.dorsal.domain.Message
+import io.lakio.dorsal.domain.ModelOption
 import io.lakio.dorsal.domain.OrcaAgentState
 import io.lakio.dorsal.domain.OrcaClient
 import io.lakio.dorsal.domain.Project
@@ -192,9 +193,12 @@ class DemoOrcaClient(
 
     override val installedAgents: Flow<List<InstalledAgent>> = flowOf(
         listOf(
-            InstalledAgent("claude", listOf("opus", "sonnet", "haiku")),
-            InstalledAgent("opencode", listOf("gpt-5", "claude-sonnet")),
-            InstalledAgent("codex", listOf("gpt-5-codex")),
+            InstalledAgent(
+                "claude",
+                listOf(ModelOption("opus", "Opus"), ModelOption("sonnet", "Sonnet"), ModelOption("haiku", "Haiku")),
+            ),
+            InstalledAgent("opencode", listOf(ModelOption("gpt-5", "GPT-5"), ModelOption("claude-sonnet", "Claude Sonnet"))),
+            InstalledAgent("codex", listOf(ModelOption("gpt-5-codex", "GPT-5 Codex"))),
         ),
     )
 

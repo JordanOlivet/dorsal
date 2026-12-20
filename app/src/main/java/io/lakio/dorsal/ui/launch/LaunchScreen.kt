@@ -111,12 +111,21 @@ fun LaunchScreen(
                 }
             }
             val models = state.installed.firstOrNull { it.type == state.agentType }?.models.orEmpty()
+            if (state.agentType != null && models.isEmpty()) {
+                // The host lists no model for the agent chosen: the launch runs on its default.
+                // Dorsal offers no free entry (the user's word, R-2.3).
+                Text(
+                    text = "The host lists no model for it; the launch runs on its default.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 models.forEach { model ->
                     FilterChip(
-                        selected = state.model == model,
-                        onClick = { onSetModel(model) },
-                        label = { Text(text = model) },
+                        selected = state.model == model.id,
+                        onClick = { onSetModel(model.id) },
+                        label = { Text(text = model.label) },
                     )
                 }
             }

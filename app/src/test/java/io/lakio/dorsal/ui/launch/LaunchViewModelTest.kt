@@ -11,6 +11,7 @@ import io.lakio.dorsal.domain.ConversationEvent
 import io.lakio.dorsal.domain.FileChange
 import io.lakio.dorsal.domain.FleetSnapshot
 import io.lakio.dorsal.domain.InstalledAgent
+import io.lakio.dorsal.domain.ModelOption
 import io.lakio.dorsal.domain.OrcaClient
 import io.lakio.dorsal.domain.Project
 import kotlinx.coroutines.CoroutineScope
@@ -130,7 +131,7 @@ class LaunchViewModelTest {
             MutableStateFlow(Connection(ConnectionState.CONNECTED))
 
         override val installedAgents: Flow<List<InstalledAgent>> =
-            flowOf(listOf(InstalledAgent("claude", listOf("opus", "sonnet"))))
+            flowOf(listOf(InstalledAgent("claude", listOf(ModelOption("opus", "Opus"), ModelOption("sonnet", "Sonnet")))))
 
         val launched = mutableListOf<AgentLaunch>()
         override suspend fun launch(spec: AgentLaunch): String {

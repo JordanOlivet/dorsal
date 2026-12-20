@@ -14,6 +14,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import io.lakio.dorsal.domain.AgentKind
 import io.lakio.dorsal.domain.InstalledAgent
+import io.lakio.dorsal.domain.ModelOption
 import io.lakio.dorsal.domain.Project
 import io.lakio.dorsal.ui.components.FleetLoad
 import org.junit.Assert.assertEquals
@@ -38,7 +39,7 @@ class LaunchScreenTest {
         composeRule.onNodeWithText("one").assertIsDisplayed()
         composeRule.onNodeWithTag("launchPrompt").performTextInput("Fix the parser")
         composeRule.onNodeWithText("claude").performClick()
-        composeRule.onNodeWithText("opus").assertIsDisplayed()
+        composeRule.onNodeWithText("Opus").assertIsDisplayed()
         composeRule.onNodeWithText("Launch").assertIsEnabled()
         composeRule.onNodeWithText("Launch").performScrollTo().performClick()
 
@@ -57,6 +58,18 @@ class LaunchScreenTest {
         setScreen(state().copy(installed = emptyList()))
 
         composeRule.onNodeWithText("No agent types reported yet; the launch runs on the host's default.").assertIsDisplayed()
+    }
+
+    @Test
+    fun `the screen says so when the host lists no model for the agent chosen`() {
+        setScreen(
+            state().copy(
+                installed = listOf(InstalledAgent("claude", emptyList())),
+                agentType = "claude",
+            )
+        )
+
+        composeRule.onNodeWithText("The host lists no model for it; the launch runs on its default.").assertIsDisplayed()
     }
 
     /** The screen over a state the test holds, so its callbacks move that state like a view model. */
@@ -83,7 +96,7 @@ class LaunchScreenTest {
             Project("p2", "two", null, "main", "#1565C0", null, false, false),
         ),
         selectedProjectIds = setOf("p1"),
-        installed = listOf(InstalledAgent("claude", listOf("opus", "sonnet"))),
+        installed = listOf(InstalledAgent("claude", listOf(ModelOption("opus", "Opus"), ModelOption("sonnet", "Sonnet")))),
         agentType = null,
         model = null,
         kind = AgentKind.CHAT,
