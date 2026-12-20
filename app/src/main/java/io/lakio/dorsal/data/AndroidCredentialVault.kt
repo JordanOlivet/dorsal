@@ -37,9 +37,10 @@ class AndroidCredentialVault(private val file: File, private val scope: Coroutin
     override fun token(instanceId: String): String? =
         open(instanceId, mutable.value[instanceId]?.tokenB64)?.toString(Charsets.UTF_8)
 
-    override fun putDeviceKey(instanceId: String, secret: ByteArray) {
-        val sealed = seal(instanceId, secret) ?: return
+    override fun putDeviceKey(instanceId: String, secret: ByteArray): Boolean {
+        val sealed = seal(instanceId, secret) ?: return false
         put(instanceId) { it.copy(deviceKeyB64 = sealed) }
+        return true
     }
 
     override fun deviceKey(instanceId: String): ByteArray? = open(instanceId, mutable.value[instanceId]?.deviceKeyB64)

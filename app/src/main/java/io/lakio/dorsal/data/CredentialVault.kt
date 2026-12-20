@@ -13,7 +13,10 @@ interface CredentialVault {
      *  the credential does not stand and can answer the failure instead of pairing on nothing. */
     fun putToken(instanceId: String, token: String): Boolean
     fun token(instanceId: String): String?
-    fun putDeviceKey(instanceId: String, secret: ByteArray)
+
+    /** Seals the device key; false when the vault could not, so a registration the host accepted
+     *  but Dorsal could not keep is logged instead of reported as done (R-2.4). */
+    fun putDeviceKey(instanceId: String, secret: ByteArray): Boolean
     fun deviceKey(instanceId: String): ByteArray?
     fun remove(instanceId: String)
 }
