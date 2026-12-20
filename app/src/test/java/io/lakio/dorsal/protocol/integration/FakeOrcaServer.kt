@@ -244,7 +244,9 @@ class FakeOrcaServer(
                 webSocket.close(4001, "Invalid request")
                 return
             }
-            requestCounts.computeIfAbsent(method) { java.util.concurrent.atomic.AtomicInteger() }.incrementAndGet()
+            // The count of this call, taken from the increment itself: a scripted sequence indexes
+            // on it, and a re-read could hand two concurrent calls the same answer.
+            val call = requestCounts.computeIfAbsent(method) { java.util.concurrent.atomic.AtomicInteger() }.incrementAndGet()
             lastParamsByMethod[method] = request["params"]?.jsonObject ?: JsonObject(emptyMap())
             val stream = streams[method]
             if (stream != null) {
@@ -257,8 +259,7 @@ class FakeOrcaServer(
                 return
             }
             val scripted = sequences[method]
-            val result = if (scripted != null) {
-                val call = requestCounts[method]?.get() ?: 1
+            val result = if (scripted != null && scripted.isNotEmpty()) {
                 scripted[(call - 1).coerceIn(0, scripted.lastIndex)]
             } else {
                 recorded[method]
