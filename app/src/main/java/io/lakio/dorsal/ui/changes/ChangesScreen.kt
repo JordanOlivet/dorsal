@@ -82,7 +82,10 @@ fun ChangesScreen(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                     contentPadding = PaddingValues(16.dp),
                 ) {
-                    items(state.files, key = { it.path }) { change ->
+                    // No key: a file staged and unstaged carries two entries of the same path
+                    // (git.status answers one row per staging area), and a reused key crashes the
+                    // list. The rows hold no state of their own, so positions carry them (R-2.5).
+                    items(state.files) { change ->
                         Text(
                             text = "${change.path} • ${change.status.name.lowercase()} • +${change.additions} -${change.deletions}",
                             style = MaterialTheme.typography.bodyMedium,

@@ -33,28 +33,16 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
-// The write tests of the remote client (E.7c, E.7d): the mutation envelope, the refusals and the
-// git, repo and launch writes, driven against the in-process fake Orca server with the
-// hand-written shapes of the D.7 decision. Robolectric because the client logs through
+// The write tests of the remote client (E.7c, E.7d): the mutation envelope, the refusals, the repo
+// and launch writes and the terminal writes, driven against the in-process fake Orca server
+// replaying the recorded exchanges. The git writes have their own file,
+// RemoteOrcaClientGitWritesTest (R-2.5). Robolectric because the client logs through
 // android.util.Log.
 
 @RunWith(RobolectricTestRunner::class)
 class RemoteOrcaClientWritesTest {
 
     private val json = Json { ignoreUnknownKeys = true }
-
-    private fun loadRecordings(): Map<String, JsonObject> {
-        val stream = checkNotNull(javaClass.classLoader?.getResourceAsStream("spike/exchanges.jsonl")) {
-            "the recorded fixture is missing from the test resources"
-        }
-        return stream.bufferedReader().use { reader ->
-            reader.lineSequence().filter { it.isNotBlank() }.mapNotNull { line ->
-                val obj = json.parseToJsonElement(line).jsonObject
-                val method = obj.getValue("method").jsonPrimitive.content
-                method to obj.getValue("result").jsonObject.getValue("result").jsonObject
-            }.toMap()
-        }
-    }
 
     @Test
     fun `a send carries the mutation envelope with the conversation's fence`() {
@@ -139,77 +127,6 @@ class RemoteOrcaClientWritesTest {
                     runBlocking { client.send("s1", "hi") }
                 }
                 assertTrue(error.message!!.contains("the session is gone"))
-            }
-            collected.cancel()
-        } finally {
-            scope.cancel()
-            server.stop()
-        }
-    }
-
-    @Test
-    fun `the changes flow reads git status and git diff per file`() {
-        val recordings = loadRecordings() + mapOf(
-            "git.status" to JsonObject(
-                mapOf(
-                    "files" to JsonArray(
-                        listOf(
-                            JsonObject(
-                                mapOf(
-                                    "path" to JsonPrimitive("src/a.kt"),
-                                    "status" to JsonPrimitive("modified"),
-                                    "additions" to JsonPrimitive(1),
-                                    "deletions" to JsonPrimitive(1),
-                                )
-                            )
-                        )
-                    )
-                )
-            ),
-            "git.diff" to JsonObject(mapOf("diff" to JsonPrimitive("@@ -1 +1 @@\n-old\n+new"))),
-        )
-        val (server, client, scope) = harness(recordings)
-        try {
-            val collected = scope.launch { client.snapshot.collect {} }
-            runBlocking {
-                withTimeout(TIMEOUT_MS) { client.connection.first { it.state == ConnectionState.CONNECTED } }
-                val changes = withTimeout(TIMEOUT_MS) { client.changes("w1").first() }
-                assertEquals(1, changes.size)
-                assertEquals("src/a.kt", changes[0].path)
-                assertEquals(io.lakio.dorsal.domain.ChangeStatus.MODIFIED, changes[0].status)
-                assertEquals("@@ -1 +1 @@\n-old\n+new", changes[0].patch)
-            }
-            collected.cancel()
-        } finally {
-            scope.cancel()
-            server.stop()
-        }
-    }
-
-    @Test
-    fun `the commit stages the changed files, commits and pushes`() {
-        val recordings = loadRecordings() + mapOf(
-            "git.status" to JsonObject(
-                mapOf(
-                    "files" to JsonArray(
-                        listOf(JsonObject(mapOf("path" to JsonPrimitive("src/a.kt"), "status" to JsonPrimitive("modified"))))
-                    )
-                )
-            ),
-            "git.stage" to JsonObject(emptyMap()),
-            "git.commit" to JsonObject(emptyMap()),
-            "git.push" to JsonObject(emptyMap()),
-        )
-        val (server, client, scope) = harness(recordings)
-        try {
-            val collected = scope.launch { client.snapshot.collect {} }
-            runBlocking {
-                withTimeout(TIMEOUT_MS) { client.connection.first { it.state == ConnectionState.CONNECTED } }
-                client.commitAndPush("w1", "the message")
-                assertEquals(1, server.requestCount("git.stage"))
-                assertEquals(1, server.requestCount("git.commit"))
-                assertEquals(1, server.requestCount("git.push"))
-                assertEquals("the message", server.lastParams("git.commit")?.get("message")?.jsonPrimitive?.content)
             }
             collected.cancel()
         } finally {
@@ -491,26 +408,7 @@ class RemoteOrcaClientWritesTest {
         }
     }
 
-    private fun harness(
-        recordings: Map<String, JsonObject>,
-    ): Triple<FakeOrcaServer, RemoteOrcaClient, CoroutineScope> {
-        val server = FakeOrcaServer(generateX25519KeyPair(), recordings)
-        val url = server.start(connections = 1)
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-        val vault = FakeCredentialVault()
-        vault.putToken(INSTANCE_ID, "integration-test-token")
-        val client = RemoteOrcaClient(
-            Instance(INSTANCE_ID, "Desk", url, server.desktopPublicKeyB64, null, null),
-            vault,
-            scope
-        )
-        return Triple(server, client, scope)
-    }
-
-
     private companion object {
-        const val INSTANCE_ID = "inst-1"
-        const val TIMEOUT_MS = 30_000L
         val FINGERPRINT = Regex("^[0-9a-f]{64}$")
     }
 }
