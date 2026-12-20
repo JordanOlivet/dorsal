@@ -76,7 +76,17 @@ data class E2EEAuthenticatedWire(
     val transcriptHashB64: String
 )
 
+// The rejection the host seals before closing on a failed auth (docs/PROTOCOL.md section 3.4,
+// mobile-e2ee-auth-validation.ts): the code says why, and the deviceId names the device when the
+// rejection is about one.
+@Serializable
+data class E2EEErrorWire(val type: String, val error: E2EEErrorBody)
+
+@Serializable
+data class E2EEErrorBody(val code: String, val deviceId: String? = null)
+
 private val STRICT_JSON = Json { ignoreUnknownKeys = false }
+private val LENIENT_JSON = Json { ignoreUnknownKeys = true }
 private val RELAY_HOST_ID_PATTERN = Regex("^[A-Za-z0-9_-]{16}$")
 // `orca-device-proof/v1 \0 purpose \0 transcriptHash`: one connection, one purpose (auth or
 // register), from Orca's device-key-proof.ts at b57af16.
@@ -91,6 +101,14 @@ fun parseReady(text: String): E2EEReadyWire? =
 
 fun parseAuthenticated(text: String): E2EEAuthenticatedWire? =
     runCatching { STRICT_JSON.decodeFromString<E2EEAuthenticatedWire>(text) }.getOrNull()
+
+// The rejection frame is read leniently, unlike the handshake messages above: a host that adds a
+// field must not blind the one thing Dorsal needs from a rejection — the code that tells a
+// fallback from a fatal (docs/PROTOCOL.md section 3.4).
+fun parseAuthError(text: String): E2EEErrorWire? =
+    runCatching { LENIENT_JSON.decodeFromString<E2EEErrorWire>(text) }
+        .getOrNull()
+        ?.takeIf { it.type == "e2ee_error" }
 
 // Dorsal pairs direct: the hello declares the direct transport and both ciphers, the capabilities
 // it honours (docs/PROTOCOL.md sections 3.1 and 5).
