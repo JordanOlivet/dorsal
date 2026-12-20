@@ -1,12 +1,16 @@
 package io.lakio.dorsal.data.remote
 
 import io.lakio.dorsal.data.FakeCredentialVault
+import io.lakio.dorsal.domain.AgentKind
+import io.lakio.dorsal.domain.AgentLaunch
 import io.lakio.dorsal.domain.ConnectionState
 import io.lakio.dorsal.domain.Instance
 import io.lakio.dorsal.protocol.e2ee.generateX25519KeyPair
 import io.lakio.dorsal.protocol.integration.FakeOrcaServer
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
@@ -22,6 +26,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -313,6 +318,174 @@ class RemoteOrcaClientWritesTest {
     }
 
     // The harness the write tests share: the fake server, the client and its scope, ready to collect.
+    // The panes of the two terminal agents the recorded agent.list names: the live one carries the
+    // handle a write addresses, the dead one an exit cause that reads as an error.
+    private fun terminalPanes() = json.parseToJsonElement(
+        """{"terminals":[
+            {"handle":"term_live","tabId":"cfb9c5c6-1552-bf2b-18c5-1dafbe52e537",
+             "leafId":"bee4670c-b466-fbb2-2556-682c16a218c6","connected":true,"writable":true},
+            {"handle":"term_dead","tabId":"d59e2d84-5d3b-3091-d0cb-32ae61a106c4",
+             "leafId":"e407b395-8332-b968-6c2c-a992a2b8ace1","connected":false,"writable":false,
+             "exitCause":{"kind":"exited","exitCode":1}}]}"""
+    ).jsonObject
+
+    // The working terminal agent of the recorded agent.list.
+    private val TERMINAL = "22cfd4f3-e8ec-483b-922d-69023b491363"
+
+    // The answers the fake server gives the two writes the terminal tests make: a send the host
+    // accepted, and a launch that started. Without one the server refuses the method as unknown.
+    private fun terminalSendAccepted() = json.parseToJsonElement(
+        """{"send":{"handle":"term_live","accepted":true,"bytesWritten":3}}"""
+    ).jsonObject
+
+    private fun launchStarted() = json.parseToJsonElement(
+        """{"outcome":"started","worktreeId":"w9","receipt":{"sessionId":"s9"}}"""
+    ).jsonObject
+
+    // One collector of the snapshot, and the fold it completes: a terminal write reads the handle
+    // the fold stored, so the write waits for the fold rather than for the connection alone.
+    private fun CoroutineScope.collectingFleet(client: RemoteOrcaClient): Pair<Job, CompletableDeferred<Unit>> {
+        val folded = CompletableDeferred<Unit>()
+        val job = launch { client.snapshot.collect { folded.complete(Unit) } }
+        return job to folded
+    }
+
+    @Test
+    fun `a terminal send addresses the pane's handle and carries no envelope`() {
+        val recordings = loadRecordings() + mapOf(
+            "terminal.list" to terminalPanes(),
+            "terminal.send" to terminalSendAccepted(),
+        )
+        val (server, client, scope) = harness(recordings)
+        try {
+            val (collected, folded) = scope.collectingFleet(client)
+            runBlocking {
+                withTimeout(TIMEOUT_MS) { folded.await() }
+                client.send(TERMINAL, "Yes")
+                val params = checkNotNull(server.lastParams("terminal.send"))
+                assertEquals("term_live", params["terminal"]?.jsonPrimitive?.content)
+                assertEquals("Yes", params["text"]?.jsonPrimitive?.content)
+                // The enter submits what the field holds: a terminal keeps it on its input line.
+                assertEquals("true", params["enter"]?.jsonPrimitive?.content)
+                assertEquals("mobile", params["client"]?.jsonObject?.get("type")?.jsonPrimitive?.content)
+                // A terminal write is not a structured mutation: no envelope around the fields.
+                assertNull(params["envelope"])
+                assertNull(params["sessionId"])
+            }
+            collected.cancel()
+        } finally {
+            scope.cancel()
+            server.stop()
+        }
+    }
+
+    @Test
+    fun `a refused terminal send is the write's failure, with the reason the host gave`() {
+        val recordings = loadRecordings() + mapOf(
+            "terminal.list" to terminalPanes(),
+            "terminal.send" to json.parseToJsonElement(
+                """{"send":{"handle":"term_live","accepted":false,"bytesWritten":0,
+                    "refusedReason":"the terminal is not writable"}}"""
+            ).jsonObject,
+        )
+        val (server, client, scope) = harness(recordings)
+        try {
+            val (collected, folded) = scope.collectingFleet(client)
+            runBlocking {
+                withTimeout(TIMEOUT_MS) { folded.await() }
+                val error = assertThrows(OrcaRemoteException::class.java) {
+                    kotlinx.coroutines.runBlocking { client.send(TERMINAL, "Yes") }
+                }
+                assertEquals("the terminal is not writable", error.message)
+            }
+            collected.cancel()
+        } finally {
+            scope.cancel()
+            server.stop()
+        }
+    }
+
+    @Test
+    fun `an interrupt signals the terminal instead of cancelling a chat`() {
+        val recordings = loadRecordings() + mapOf(
+            "terminal.list" to terminalPanes(),
+            "terminal.send" to terminalSendAccepted(),
+        )
+        val (server, client, scope) = harness(recordings)
+        try {
+            val (collected, folded) = scope.collectingFleet(client)
+            runBlocking {
+                withTimeout(TIMEOUT_MS) { folded.await() }
+                client.interrupt(TERMINAL)
+                val params = checkNotNull(server.lastParams("terminal.send"))
+                assertEquals("term_live", params["terminal"]?.jsonPrimitive?.content)
+                assertEquals("true", params["interrupt"]?.jsonPrimitive?.content)
+                assertNull(params["text"])
+                assertNull(server.lastParams("agentSession.cancel"))
+            }
+            collected.cancel()
+        } finally {
+            scope.cancel()
+            server.stop()
+        }
+    }
+
+    @Test
+    fun `a terminal restart launches again in the worktree it already has`() {
+        val recordings = loadRecordings() + mapOf(
+            "terminal.list" to terminalPanes(),
+            "agent.launch" to launchStarted(),
+        )
+        val (server, client, scope) = harness(recordings)
+        try {
+            val (collected, folded) = scope.collectingFleet(client)
+            runBlocking {
+                withTimeout(TIMEOUT_MS) { folded.await() }
+                client.restart(TERMINAL)
+                val params = checkNotNull(server.lastParams("agent.launch"))
+                val target = checkNotNull(params["target"]).jsonObject
+                assertEquals("existing", target["kind"]?.jsonPrimitive?.content)
+                assertNotNull(target["worktree"])
+                assertEquals("terminal", params["surface"]?.jsonPrimitive?.content)
+                // A restart opens the agent: it carries no prompt.
+                assertNull(params["prompt"])
+                assertNull(server.lastParams("agentSession.continueInterrupted"))
+            }
+            collected.cancel()
+        } finally {
+            scope.cancel()
+            server.stop()
+        }
+    }
+
+    @Test
+    fun `a launch carries the surface the screen offered`() {
+        val recordings = loadRecordings() + mapOf(
+            "terminal.list" to terminalPanes(),
+            "agent.launch" to json.parseToJsonElement(
+                """{"outcome":"started","worktreeId":"w9",
+                    "receipt":{"sessionId":"s9"}}"""
+            ).jsonObject,
+        )
+        val (server, client, scope) = harness(recordings)
+        try {
+            val (collected, folded) = scope.collectingFleet(client)
+            runBlocking {
+                withTimeout(TIMEOUT_MS) { folded.await() }
+                client.launch(AgentLaunch("r1", "main", AgentKind.TERMINAL, "claude", null, "go"))
+                val params = checkNotNull(server.lastParams("agent.launch"))
+                assertEquals("terminal", params["surface"]?.jsonPrimitive?.content)
+                assertEquals("go", params["prompt"]?.jsonObject?.get("text")?.jsonPrimitive?.content)
+                client.launch(AgentLaunch("r1", "main", AgentKind.CHAT, "codex", null, "go"))
+                assertEquals("chat", server.lastParams("agent.launch")?.get("surface")?.jsonPrimitive?.content)
+            }
+            collected.cancel()
+        } finally {
+            scope.cancel()
+            server.stop()
+        }
+    }
+
     private fun harness(
         recordings: Map<String, JsonObject>,
     ): Triple<FakeOrcaServer, RemoteOrcaClient, CoroutineScope> {

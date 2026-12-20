@@ -3,7 +3,6 @@ package io.lakio.dorsal.data.remote
 import android.util.Log
 import io.lakio.dorsal.data.CredentialVault
 import io.lakio.dorsal.data.SnapshotCache
-import io.lakio.dorsal.domain.Agent
 import io.lakio.dorsal.domain.AgentKind
 import io.lakio.dorsal.domain.AgentLaunch
 import io.lakio.dorsal.domain.ApprovalIntent
@@ -67,6 +66,12 @@ class RemoteOrcaClient(
     // writes for their targets (E.7c). One per session, held for the client's life.
     private val folds = java.util.concurrent.ConcurrentHashMap<String, ConversationFold>()
 
+    // The panes of the last fold by the session their agent row names: a terminal write addresses
+    // the handle of the agent's pane, and the fold is where the two listings meet. Kept beside the
+    // snapshot rather than in the domain — the paneKey is the host's, and nothing above this layer
+    // needs it.
+    private val panesBySession = MutableStateFlow<Map<String, TerminalPane>>(emptyMap())
+
     override val snapshot: Flow<FleetSnapshot> = callbackFlow {
         // The cached fleet stands in until the connection folds a real one, marked stale (E.8).
         cache?.read()?.let { cached -> fleet.value = cached.copy(stale = true) }
@@ -114,7 +119,11 @@ class RemoteOrcaClient(
     override fun conversation(agentSessionId: String): Flow<ConversationEvent> = flow {
         val agent = fleet.value?.agents?.singleOrNull { it.sessionId == agentSessionId }
         if (agent?.kind == AgentKind.TERMINAL) {
-            emitAll(terminalConversation(agentSessionId))
+            emitAll(
+                terminalConversation(agentSessionId, fleet, { method, params -> host.call(method, params) }) {
+                    Log.w(TAG, it)
+                }
+            )
             return@flow
         }
         val worktreeId = agent?.worktreeId ?: ""
@@ -133,38 +142,6 @@ class RemoteOrcaClient(
             }
         } finally {
             subscription.cancel()
-        }
-    }
-
-    // The conversation of a terminal agent: the transcript Orca reads from the agent's own files,
-    // re-read on the fleet's movement. No subscription carries it — `agentSession.subscribeStatus`
-    // stays silent for terminal agents (docs/PROTOCOL.md section 8) — so the agent's own row in the
-    // snapshot is the only signal there is, and the read repeats when that row changes.
-    //
-    // Each read replaces the whole conversation: the entries carry no id of their own, so the
-    // position in the answer is the identity a re-read can hold, and the agent's last change stands
-    // in for the timestamp the entries do not carry.
-    private fun terminalConversation(agentSessionId: String): Flow<ConversationEvent> = flow {
-        var seen: Agent? = null
-        // The StateFlow answers the fleet it holds at once, so the first read needs no signal; the
-        // reads that follow wait for the agent's own row to change.
-        fleet.collect { snapshot ->
-            val agent = snapshot?.agents?.singleOrNull { it.sessionId == agentSessionId }
-            if (agent == seen) return@collect
-            seen = agent
-            val result = host.call(
-                "agent.read",
-                JsonObject(
-                    mapOf(
-                        "id" to JsonPrimitive(agentSessionId),
-                        "limit" to JsonPrimitive(TRANSCRIPT_LIMIT),
-                    )
-                ),
-            )
-            val items = parseTranscript(result, agentSessionId, agent?.updatedAt ?: 0L) {
-                Log.w(TAG, it)
-            }
-            emit(ConversationEvent.Snapshot(items))
         }
     }
 
@@ -205,10 +182,21 @@ class RemoteOrcaClient(
         )
     }
 
-    // The chat writes (E.7c): each one is a mutation — the envelope around the fields, the refusal
-    // answered inside an ok result thrown as the write's failure. The targets read the fold the
-    // conversation holds: the fence for the envelope, the revision and the option for the field.
+    // The writes of an agent, chat or terminal. A chat write (E.7c) is a mutation — the envelope
+    // around the fields, the refusal answered inside an ok result thrown as the write's failure —
+    // and its target reads the fold the conversation holds: the fence for the envelope, the revision
+    // and the option for the field. A terminal write (R-2.2) carries no envelope and addresses the
+    // handle of the agent's pane.
     override suspend fun send(agentSessionId: String, text: String) {
+        if (isTerminal(agentSessionId)) {
+            // The enter submits what the field holds: a terminal keeps it on its input line until a
+            // carriage return, and a phone's send button means submit (docs/SPEC.md, screen 6).
+            terminalSend(
+                agentSessionId,
+                JsonObject(mapOf("text" to JsonPrimitive(text), "enter" to JsonPrimitive(true))),
+            )
+            return
+        }
         mutate(
             "agentSession.send",
             SEND_FINGERPRINT,
@@ -266,6 +254,12 @@ class RemoteOrcaClient(
     }
 
     override suspend fun interrupt(agentSessionId: String) {
+        if (isTerminal(agentSessionId)) {
+            // An interrupt is a signal to the terminal, not a chat cancel: terminal.send carries it
+            // with no text of its own.
+            terminalSend(agentSessionId, JsonObject(mapOf("interrupt" to JsonPrimitive(true))))
+            return
+        }
         mutate("agentSession.cancel", "agentSession.cancel", agentSessionId, JsonObject(emptyMap()))
     }
 
@@ -273,39 +267,22 @@ class RemoteOrcaClient(
     // and the agent. The session id reads the receipt, or joins the fleet by the worktree the
     // launch names — the shapes stay "not verified" (D.7) until a probe records them.
     override suspend fun launch(spec: AgentLaunch): String {
+        val target = JsonObject(
+            mapOf(
+                "kind" to JsonPrimitive("create-worktree"),
+                "create" to JsonObject(
+                    buildMap {
+                        put("repo", JsonPrimitive(spec.projectId))
+                        if (spec.baseBranch.isNotBlank()) {
+                            put("baseBranch", JsonPrimitive(spec.baseBranch))
+                        }
+                    }
+                ),
+            )
+        )
         val result = host.call(
             "agent.launch",
-            JsonObject(
-                buildMap {
-                    put("agent", JsonPrimitive(spec.agentType))
-                    put(
-                        "target",
-                        JsonObject(
-                            mapOf(
-                                "kind" to JsonPrimitive("create-worktree"),
-                                "create" to JsonObject(
-                                    buildMap {
-                                        put("repo", JsonPrimitive(spec.projectId))
-                                        if (spec.baseBranch.isNotBlank()) {
-                                            put("baseBranch", JsonPrimitive(spec.baseBranch))
-                                        }
-                                    }
-                                ),
-                            )
-                        )
-                    )
-                    put(
-                        "prompt",
-                        JsonObject(
-                            mapOf(
-                                "text" to JsonPrimitive(spec.prompt),
-                                "delivery" to JsonPrimitive("submit"),
-                            )
-                        )
-                    )
-                    spec.model?.let { put("sessionOptions", JsonObject(mapOf("model" to JsonPrimitive(it)))) }
-                }
-            )
+            launchParams(target, spec.agentType, spec.kind, spec.prompt, spec.model)
         )
         val receipt = result["receipt"] as? JsonObject
         val sessionId = receipt?.string("sessionId") ?: result.string("sessionId")
@@ -327,9 +304,20 @@ class RemoteOrcaClient(
         throw OrcaRemoteException("the fleet never carried the agent of the worktree $worktreeId")
     }
 
-    // A stopped chat continues its interrupted turn; the phones gate the restart-continue on a
-    // capability, so the fallback answers when the first method is not there (not verified, D.7).
+    // A stopped agent restarts: a chat continues its interrupted turn, a terminal launches again in
+    // its own worktree (docs/SPEC.md, screen 6) — `agent.launch` takes a target that names the
+    // workspace that already exists, and carries no prompt, since restarting opens the agent.
+    // The phones gate the restart-continue on a capability, so the fallback answers when the first
+    // method is not there (not verified, D.7).
     override suspend fun restart(agentSessionId: String) {
+        val agent = fleet.value?.agents?.singleOrNull { it.sessionId == agentSessionId }
+        if (agent?.kind == AgentKind.TERMINAL) {
+            host.call(
+                "agent.launch",
+                launchParams(existingWorktreeTarget(agent.worktreeId), agent.agentType, AgentKind.TERMINAL)
+            )
+            return
+        }
         val params = JsonObject(mapOf("sessionId" to JsonPrimitive(agentSessionId)))
         val continued = runCatching { host.call("agentSession.continueInterrupted", params) }
         if (continued.isFailure) {
@@ -338,6 +326,7 @@ class RemoteOrcaClient(
             host.call("agentSession.restartContinue", params)
         }
     }
+
 
     // The discards (E.7d): git.discard takes one file, so the worktree's changes go one by one.
     override suspend fun discardChanges(worktreeId: String) {
@@ -466,6 +455,22 @@ class RemoteOrcaClient(
         }
     }
 
+    private fun isTerminal(agentSessionId: String): Boolean =
+        kindOf(fleet.value, agentSessionId) == AgentKind.TERMINAL
+
+    // A terminal write (R-2.2): the params and the verdict read are RemoteTerminal's; the handle the
+    // fold joined is the client's to look up, and a missing one is the write's failure, not a
+    // silent no-op.
+    private suspend fun terminalSend(agentSessionId: String, fields: JsonObject) {
+        val handle = panesBySession.value[agentSessionId]?.handle
+            ?: throw OrcaRemoteException(
+                "no terminal pane is known for $agentSessionId; the fleet has not folded one, or the " +
+                    "host lists none for it"
+            )
+        val refusal = terminalRefusal(host.call("terminal.send", terminalSendParams(handle, instance.id, fields)))
+        if (refusal != null) throw OrcaRemoteException(refusal)
+    }
+
     // The fold a write addresses: the conversation the screens opened, holding the fence, the
     // revisions and the options the write's fields name.
     private fun openFold(agentSessionId: String): ConversationFold =
@@ -532,6 +537,7 @@ class RemoteOrcaClient(
         val projectArray = (repos["repos"] as? JsonArray) ?: JsonArray(emptyList())
         val worktreeArray = (worktrees["worktrees"] as? JsonArray) ?: JsonArray(emptyList())
         val agentArray = (agents["agents"] as? JsonArray) ?: JsonArray(emptyList())
+        panesBySession.value = panesOfSessions(agentArray, panes)
         val snapshot = FleetSnapshot(
             projects = parseProjects(projectArray, mainBranchesOf(worktreeArray)) { Log.w(TAG, it) },
             worktrees = parseWorktrees(worktreeArray),
@@ -570,10 +576,6 @@ class RemoteOrcaClient(
 
         // The bounded wait for the fleet to carry the agent a launch started.
         const val LAUNCH_JOIN_NANOS = 10_000_000_000L
-
-        // The transcript entries one read asks for: Orca's own maximum (agent-conversation-contracts
-        // .ts), so a phone screen holds the whole tail of an agent's history in one answer.
-        const val TRANSCRIPT_LIMIT = 100
 
         // The fingerprint method names the host computes the payload fingerprint with: the RPC name
         // for the send and the cancel, the domain name for the two answers (docs/PROTOCOL.md
