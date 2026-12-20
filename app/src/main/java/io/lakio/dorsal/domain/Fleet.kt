@@ -114,4 +114,5 @@ data class FileChange(
     val patch: String,
 )
 
-enum class ChangeStatus { ADDED, MODIFIED, DELETED, RENAMED }
+/** The file statuses git.status answers, copied among them (R-2.5, git-status-types.ts). */
+enum class ChangeStatus { ADDED, MODIFIED, DELETED, RENAMED, COPIED }

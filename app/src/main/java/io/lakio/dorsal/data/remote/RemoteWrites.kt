@@ -4,6 +4,7 @@ import android.util.Log
 import io.lakio.dorsal.domain.ChangeStatus
 import io.lakio.dorsal.domain.FileChange
 import io.lakio.dorsal.domain.FleetSnapshot
+import io.lakio.dorsal.domain.buildPatch
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.serialization.json.JsonArray
@@ -19,11 +20,16 @@ internal class RemoteWrites(
     private val fleet: () -> FleetSnapshot?,
 ) {
 
-    // The changes of a worktree (E.7d): git.status reads the files, git.diff their patches. The
-    // result shapes are hand-written from the sources (D.7) and stay "not verified": a status that
-    // carries no files array is logged and reads as no changes.
+    // The changes of a worktree (E.7d, R-2.5): git.status reads the files with their line counts
+    // (added/removed, under includeLineStats), git.diff the two contents of each file, and
+    // buildPatch makes the patch text the screen parses. A status the host could not read says so
+    // in readError, and its entries are not a clean tree; a file whose diff fails stays listed
+    // without a patch, logged — one unreadable file must not end the list.
     fun changes(worktreeId: String): Flow<List<FileChange>> = flow {
         val status = host.call("git.status", worktreeParams(worktreeId, lineStats = true))
+        status.string("readError")?.let {
+            Log.w(TAG, "git.status for $worktreeId could not be read: $it; its entries are not a clean tree")
+        }
         val entries = statusEntries(status, worktreeId)
         emit(
             entries.mapNotNull { entry ->
@@ -33,9 +39,9 @@ internal class RemoteWrites(
                     path = path,
                     oldPath = entry.string("oldPath"),
                     status = changeStatus(entry.string("status"), path),
-                    additions = entry.long("additions")?.toInt() ?: 0,
-                    deletions = entry.long("deletions")?.toInt() ?: 0,
-                    patch = diffOf(worktreeId, path),
+                    additions = entry.long("added")?.toInt() ?: 0,
+                    deletions = entry.long("removed")?.toInt() ?: 0,
+                    patch = diffOf(worktreeId, entry),
                 )
             }
         )
@@ -134,33 +140,65 @@ internal class RemoteWrites(
     private fun fileParams(worktreeId: String, path: String): JsonObject =
         JsonObject(mapOf("worktree" to JsonPrimitive(worktreeId), "filePath" to JsonPrimitive(path)))
 
-    // The files git.status lists, logged when the answer carries no files array (D.7: the shape is
-    // hand-written, a host that answers differently reads as no changes, loudly logged).
+    // The files git.status lists (R-2.5: the container is entries, probed live on 2026-12-20),
+    // logged when the answer carries none — a host that answers differently reads as no changes.
     private suspend fun changedPaths(worktreeId: String): List<String> =
         statusEntries(host.call("git.status", worktreeParams(worktreeId)), worktreeId)
             .mapNotNull { it.string("path") }
 
     private fun statusEntries(status: JsonObject, worktreeId: String): List<JsonObject> {
-        val entries = (status["files"] as? JsonArray) ?: (status["entries"] as? JsonArray)
+        val entries = status["entries"] as? JsonArray
         if (entries == null) {
-            Log.w(TAG, "git.status for $worktreeId carried no files array; the worktree reads as unchanged")
+            Log.w(TAG, "git.status for $worktreeId carried no entries array; the worktree reads as unchanged")
             return emptyList()
         }
         return entries.mapNotNull { it as? JsonObject }
     }
 
-    private suspend fun diffOf(worktreeId: String, path: String): String {
-        val params = fileParams(worktreeId, path).toMutableMap().also { it["staged"] = JsonPrimitive(false) }
-        val diff = host.call("git.diff", JsonObject(params))
-        return (diff["diff"] as? JsonPrimitive)?.content
-            ?: (diff["patch"] as? JsonPrimitive)?.content
-            ?: ""
+    // The patch of one file (R-2.5): git.diff answers no patch but the two contents of a text
+    // file — the entry's staging area picks the side, and a staged rename carries its old path —
+    // and buildPatch makes the text the screen parses. A binary file or a refused diff leaves the
+    // patch empty, logged with what the host answered.
+    private suspend fun diffOf(worktreeId: String, entry: JsonObject): String {
+        val path = entry.string("path") ?: return ""
+        val staged = entry.string("area") == "staged"
+        val params = buildMap {
+            put("worktree", JsonPrimitive(worktreeId))
+            put("filePath", JsonPrimitive(path))
+            put("staged", JsonPrimitive(staged))
+            if (staged) entry.string("oldPath")?.let { put("oldPath", JsonPrimitive(it)) }
+        }
+        val diff = try {
+            host.call("git.diff", JsonObject(params))
+        } catch (error: OrcaRemoteException) {
+            Log.w(TAG, "the diff of $path in $worktreeId could not be read; its patch stays empty", error)
+            return ""
+        }
+        return when (val kind = diff.string("kind")) {
+            "text" -> {
+                val original = diff.string("originalContent")
+                val modified = diff.string("modifiedContent")
+                if (original == null || modified == null) {
+                    Log.w(TAG, "the text diff of $path in $worktreeId carried no content; the missing side reads as empty")
+                }
+                buildPatch(original ?: "", modified ?: "")
+            }
+            "binary" -> {
+                Log.w(TAG, "the diff of $path in $worktreeId is binary; no text patch")
+                ""
+            }
+            else -> {
+                Log.w(TAG, "the diff of $path in $worktreeId carried the unknown kind '$kind'; no text patch")
+                ""
+            }
+        }
     }
 
     private fun changeStatus(status: String?, path: String): ChangeStatus = when (status) {
         "added", "untracked" -> ChangeStatus.ADDED
         "deleted" -> ChangeStatus.DELETED
         "renamed" -> ChangeStatus.RENAMED
+        "copied" -> ChangeStatus.COPIED
         "modified" -> ChangeStatus.MODIFIED
         else -> {
             Log.w(TAG, "the file $path carried the unknown status '$status'; it reads as modified")
