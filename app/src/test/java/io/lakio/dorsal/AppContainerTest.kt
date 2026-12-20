@@ -1,5 +1,6 @@
 package io.lakio.dorsal
 
+import android.util.Log
 import io.lakio.dorsal.data.FakeCredentialVault
 import io.lakio.dorsal.data.demo.DemoOrcaClient
 import io.lakio.dorsal.data.remote.RemoteOrcaClient
@@ -15,6 +16,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.shadows.ShadowLog
 
 // The source switch (E.9): the container folds the client the settings name — the demo, or the
 // saved instance — and falls back to the demo when the named instance is gone. Robolectric because
@@ -101,6 +103,10 @@ class AppContainerTest {
             assertTrue(
                 "an instance removed during the connection must not come back with a key",
                 container.instances.instances.value.none { it.id == "inst-1" }
+            )
+            assertTrue(
+                "the registration that named a gone instance was not logged",
+                ShadowLog.getLogs().any { it.type == Log.WARN && it.msg.contains("a registration named") }
             )
         } finally {
             container.scope.cancel()

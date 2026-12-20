@@ -99,12 +99,14 @@ class RemoteConnectionTest {
         val url = server.start(connections = 2)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val vault = FakeCredentialVault().apply { putToken("instance-1", "a-token") }
-        val forkId = AtomicReference<String?>(null)
+        // A concurrent list: the callback answers from the connection's coroutine and the test reads
+        // it from its own, and `single` is what pins the host naming one fork and Dorsal answering once.
+        val forks = java.util.concurrent.CopyOnWriteArrayList<String>()
         val first = RemoteConnection(
             Instance("instance-1", "Desk", url, server.desktopPublicKeyB64, "token-row", null),
             vault,
             scope,
-            onDeviceKeyRegistered = { deviceId -> forkId.set(deviceId) },
+            onDeviceKeyRegistered = { deviceId -> forks += deviceId },
             handshakeTimeoutMs = 500,
         )
         val states = ConcurrentLinkedQueue<Connection>()
@@ -115,18 +117,18 @@ class RemoteConnectionTest {
                 withTimeout(WAIT_MS) {
                     // The vault seals the key before the callback answers the fork, so waiting on the
                     // fork is waiting on both.
-                    while (states.none { it.state == ConnectionState.CONNECTED } || forkId.get() == null) {
+                    while (states.none { it.state == ConnectionState.CONNECTED } || forks.isEmpty()) {
                         delay(POLL_MS)
                     }
                 }
             }
             assertNull("a registered key did not end the connection", fatal.get())
-            assertEquals("the host named one fork and Dorsal answered it", "fork-1", forkId.get())
+            assertEquals("the host named one fork and Dorsal answered it once", listOf("fork-1"), forks)
             assertNotNull("the key the host registered is the one the vault seals", vault.deviceKey("instance-1"))
             first.close()
 
             val keyed = RemoteConnection(
-                Instance("instance-1", "Desk", url, server.desktopPublicKeyB64, forkId.get(), null),
+                Instance("instance-1", "Desk", url, server.desktopPublicKeyB64, forks.single(), null),
                 vault,
                 scope,
                 onDeviceKeyRegistered = {},
