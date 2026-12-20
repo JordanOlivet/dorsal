@@ -487,21 +487,43 @@ class RemoteOrcaClient(
 
     // The three listings folded into the snapshot: read at the first connection and after every
     // frame of the fleet subscription. The fold is the live fleet: it clears the stale mark and
-    // feeds the cache, written debounced.
+    // feeds the cache, written debounced. The terminal panes ride along — an agent's error and
+    // stopped states and its writes' handle both read them — and a listing that fails leaves the
+    // fleet folded without them rather than losing the fleet for it.
     private suspend fun foldListings() {
         val repos = host.call("repo.list")
         val worktrees = host.call("worktree.list")
         val agents = host.call("agent.list")
+        val panes = terminalPanes()
         val projectArray = (repos["repos"] as? JsonArray) ?: JsonArray(emptyList())
         val worktreeArray = (worktrees["worktrees"] as? JsonArray) ?: JsonArray(emptyList())
         val agentArray = (agents["agents"] as? JsonArray) ?: JsonArray(emptyList())
         val snapshot = FleetSnapshot(
             projects = parseProjects(projectArray, mainBranchesOf(worktreeArray)) { Log.w(TAG, it) },
             worktrees = parseWorktrees(worktreeArray),
-            agents = parseAgents(agentArray) { Log.w(TAG, it) },
+            agents = parseAgents(agentArray, panes) { Log.w(TAG, it) },
         )
         fleet.value = snapshot
         cache?.writeDebounced(snapshot)
+    }
+
+    // The host's panes, without the output tails and the visual layouts a phone never renders. Every
+    // worktree is listed: the agents of a fleet span them, and the join is on the paneKey alone.
+    private suspend fun terminalPanes(): Map<String, TerminalPane> {
+        val params = JsonObject(
+            mapOf(
+                "includePreview" to JsonPrimitive(false),
+                "includeVisualLayouts" to JsonPrimitive(false),
+            )
+        )
+        val terminals = try {
+            host.call("terminal.list", params)
+        } catch (error: OrcaRemoteException) {
+            Log.w(TAG, "terminal.list failed; the fleet folds without the panes", error)
+            return emptyMap()
+        }
+        val rows = terminals["terminals"] as? JsonArray ?: JsonArray(emptyList())
+        return parseTerminalPanes(rows)
     }
 
     private fun markStale() {
