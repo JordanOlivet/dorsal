@@ -83,6 +83,30 @@ class AppContainerTest {
         }
     }
 
+    // R-2.4: the device id a registration names lands on the stored instance, read fresh — a rename
+    // that landed while the connection lived survives it, and a removed instance does not come back.
+    @Test
+    fun `the device key's id lands on the stored instance, not on the copy the client holds`() {
+        val container = AppContainer(temp.root, FakeCredentialVault())
+        try {
+            container.instances.upsert(instance("inst-1"))
+            container.instances.upsert(instance("inst-1").copy(name = "Renamed"))
+            container.applyDeviceKey("inst-1", "fork-1")
+            val stored = container.instances.instances.value.single { it.id == "inst-1" }
+            assertEquals("a rename that landed during the connection survives", "Renamed", stored.name)
+            assertEquals("fork-1", stored.deviceId)
+
+            container.instances.remove("inst-1")
+            container.applyDeviceKey("inst-1", "fork-2")
+            assertTrue(
+                "an instance removed during the connection must not come back with a key",
+                container.instances.instances.value.none { it.id == "inst-1" }
+            )
+        } finally {
+            container.scope.cancel()
+        }
+    }
+
     private fun instance(id: String) = Instance(id, "Desk", "ws://127.0.0.1:9/", "key", null, null)
 
     private companion object {

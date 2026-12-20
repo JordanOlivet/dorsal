@@ -99,16 +99,12 @@ class RemoteConnectionTest {
         val url = server.start(connections = 2)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val vault = FakeCredentialVault().apply { putToken("instance-1", "a-token") }
-        val registered = mutableListOf<String>()
-        var instance = Instance("instance-1", "Desk", url, server.desktopPublicKeyB64, "token-row", null)
+        val forkId = AtomicReference<String?>(null)
         val first = RemoteConnection(
-            instance,
+            Instance("instance-1", "Desk", url, server.desktopPublicKeyB64, "token-row", null),
             vault,
             scope,
-            onDeviceKeyRegistered = { deviceId ->
-                registered += deviceId
-                instance = instance.copy(deviceId = deviceId)
-            },
+            onDeviceKeyRegistered = { deviceId -> forkId.set(deviceId) },
             handshakeTimeoutMs = 500,
         )
         val states = ConcurrentLinkedQueue<Connection>()
@@ -117,18 +113,25 @@ class RemoteConnectionTest {
             first.start({ states += it }, { fatal.set(it) })
             runBlocking {
                 withTimeout(WAIT_MS) {
-                    while (states.none { it.state == ConnectionState.CONNECTED } || vault.deviceKey("instance-1") == null) {
+                    // The vault seals the key before the callback answers the fork, so waiting on the
+                    // fork is waiting on both.
+                    while (states.none { it.state == ConnectionState.CONNECTED } || forkId.get() == null) {
                         delay(POLL_MS)
                     }
                 }
             }
             assertNull("a registered key did not end the connection", fatal.get())
-            assertEquals("the host named one fork and Dorsal answered it once", listOf("fork-1"), registered)
-            assertEquals("the instance signs in with the fork, not the token row", "fork-1", instance.deviceId)
+            assertEquals("the host named one fork and Dorsal answered it", "fork-1", forkId.get())
             assertNotNull("the key the host registered is the one the vault seals", vault.deviceKey("instance-1"))
             first.close()
 
-            val keyed = RemoteConnection(instance, vault, scope, onDeviceKeyRegistered = {}, handshakeTimeoutMs = 500)
+            val keyed = RemoteConnection(
+                Instance("instance-1", "Desk", url, server.desktopPublicKeyB64, forkId.get(), null),
+                vault,
+                scope,
+                onDeviceKeyRegistered = {},
+                handshakeTimeoutMs = 500,
+            )
             val keyedStates = ConcurrentLinkedQueue<Connection>()
             try {
                 keyed.start({ keyedStates += it }, { fatal.set(it) })
@@ -180,6 +183,45 @@ class RemoteConnectionTest {
             assertNull("the refused key is dropped from the vault", vault.deviceKey("instance-1"))
             assertNull("a refused key is not a dead instance while the token stands", fatal.get())
             assertNotNull("the token stands after the fallback", vault.token("instance-1"))
+        } finally {
+            connection.close()
+            scope.cancel()
+            server.stop()
+        }
+    }
+
+    // R-2.4, D.3: a device the host revoked is not retried — the loop ends and the instance ends
+    // FAILED, where a key merely refused falls back to the token.
+    @Test
+    fun `a device the host revoked ends the connection instead of retrying`() {
+        val server = FakeOrcaServer(
+            generateX25519KeyPair(),
+            hostAnswers(emptyList()),
+            authRejectionCode = "device_revoked",
+        )
+        val url = server.start(connections = 1)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val vault = FakeCredentialVault().apply {
+            putToken("instance-1", "a-token")
+            putDeviceKey("instance-1", ByteArray(32) { 4 })
+        }
+        val instance = Instance("instance-1", "Desk", url, server.desktopPublicKeyB64, "a-device-the-host-revoked", null)
+        val connection = RemoteConnection(
+            instance,
+            vault,
+            scope,
+            onDeviceKeyRegistered = {},
+            handshakeTimeoutMs = 500,
+        )
+        val states = ConcurrentLinkedQueue<Connection>()
+        val fatal = AtomicReference<String?>(null)
+        try {
+            connection.start({ states += it }, { fatal.set(it) })
+            runBlocking {
+                withTimeout(WAIT_MS) { while (fatal.get() == null) delay(POLL_MS) }
+            }
+            assertNotNull("a revoked device must end the connection", fatal.get())
+            assertTrue("a revoked device must not be retried", states.none { it.state == ConnectionState.RECONNECTING })
         } finally {
             connection.close()
             scope.cancel()

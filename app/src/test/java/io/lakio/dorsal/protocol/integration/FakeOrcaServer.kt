@@ -55,6 +55,9 @@ class FakeOrcaServer(
     // repeating. A host whose answer moves under a repeat read — a listing that settles between
     // the client's two reads — needs it; a plain recording answers the same result every call.
     private val sequences: Map<String, List<JsonObject>> = emptyMap(),
+    // The code the sealed rejection carries. The live host names the device when the rejection is
+    // about one; the test sets it to walk the client's rule table against the connection.
+    private val authRejectionCode: String = "bad_auth",
     // The silent host of the timeout tests: it takes the websocket and never answers the hello, so
     // the client's handshake waits its timeout instead of meeting a ready frame.
     private val silentHello: Boolean = false
@@ -231,7 +234,7 @@ class FakeOrcaServer(
                 sealAndSend(
                     webSocket,
                     session,
-                    json.encodeToString(E2EEErrorWire("e2ee_error", E2EEErrorBody("bad_auth")))
+                    json.encodeToString(E2EEErrorWire("e2ee_error", E2EEErrorBody(authRejectionCode)))
                 )
                 webSocket.close(4001, "Invalid e2ee_auth")
                 return
