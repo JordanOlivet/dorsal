@@ -285,14 +285,21 @@ class RemoteConnection(
     }
 
     private suspend fun sendCapabilities(opened: Session) {
-        // The host gates the structured sessions and the launch on these (docs/PROTOCOL.md section 5).
+        // The host gates the structured sessions, the launch and the coherent model catalog scope
+        // on these (docs/PROTOCOL.md sections 5 and 7); the official mobile client declares them too.
         callOn(
             opened,
             "runtime.clientCapabilities.update",
             JsonObject(
                 mapOf(
                     "clientCapabilities" to
-                        JsonArray(listOf(JsonPrimitive(STRUCTURED_CAPABILITY), JsonPrimitive(LAUNCH_CAPABILITY)))
+                        JsonArray(
+                            listOf(
+                                JsonPrimitive(STRUCTURED_CAPABILITY),
+                                JsonPrimitive(LAUNCH_CAPABILITY),
+                                JsonPrimitive(COHERENT_CATALOG_CAPABILITY),
+                            )
+                        )
                 )
             )
         )
@@ -431,6 +438,7 @@ class RemoteConnection(
         val SUPPORTED_PROTOCOL_VERSIONS = setOf(3)
         const val STRUCTURED_CAPABILITY = "agent-session.structured.v1"
         const val LAUNCH_CAPABILITY = "agent.launch.v2"
+        const val COHERENT_CATALOG_CAPABILITY = "agent-session.coherent-model-catalog.v1"
         const val FLEET_METHOD = "session.tabs.subscribeAll"
     }
 }
