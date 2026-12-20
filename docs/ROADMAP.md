@@ -16,6 +16,8 @@
   - [ ] R-2.2 Terminal agents: the transcript, the `terminal.send` handle mapping, the error and stopped states (D.6)
   - [ ] R-2.3 Model catalog for the launch screen: the `modelCatalog` union parsed into the models the launch offers (until then the launch runs on the host's default model)
   - [ ] R-2.4 The ticket exchange and the device-key registration probe: Dorsal registers its device key and reconnects by it (the token pairs and connects until then)
+  - [ ] R-2.5 The live shapes of git.status and git.diff: recover them from the host and adjust the parsers — the Changes screen reads +0 -0 and an empty patch (deferred from R-1.6, D.7)
+  - [ ] R-2.6 The layout audit fixes: the whole list of the journal 2026-12-19-R-1.6's "Layout audit" section — the crushed button and chip rows, the pairing sheet's overflow, the drawer's surface and focus, the selector sheet's scroll (the user's word, 2026-12-20)
 
 ## Dropped
 
