@@ -74,7 +74,14 @@ fun parseWorktrees(worktrees: JsonArray): List<Worktree> =
         )
     }
 
-fun parseAgents(agents: JsonArray, log: (String) -> Unit): List<Agent> =
+// The agents of an instance, joined to the terminal panes their `paneKey` names: a terminal agent's
+// error and stopped states come from its pane's exit, since Orca reports only its four states and
+// the seven Dorsal shows are mapped in the one pure function (docs/SPEC.md).
+fun parseAgents(
+    agents: JsonArray,
+    panes: Map<String, TerminalPane> = emptyMap(),
+    log: (String) -> Unit,
+): List<Agent> =
     agents.map { element ->
         val agent = element.jsonObject
         val sessionId = agent.string("orcaSessionId") ?: ""
@@ -82,14 +89,28 @@ fun parseAgents(agents: JsonArray, log: (String) -> Unit): List<Agent> =
             log("agent $sessionId carried the unknown state '${agent.string("state")}'")
             null
         }
+        val terminal = agent.string("kind") == "terminal"
+        val paneKey = agent.string("paneKey")
+        val pane = if (terminal) paneKey?.let { panes[it] } else null
+        if (pane == null && paneKey != null) {
+            // The join failed: the agent's writes have no handle to address, and its state keeps
+            // what Orca reports. Saying so is the difference between a gap and a silent default.
+            log("terminal agent $sessionId names the paneKey '$paneKey', which terminal.list does not carry")
+        }
+        val evidence = pane?.let { evidenceOf(it.exit) } ?: ExitEvidence.NONE
         Agent(
             sessionId = sessionId,
             worktreeId = agent.string("worktreeId") ?: "",
-            kind = if (agent.string("kind") == "terminal") AgentKind.TERMINAL else AgentKind.CHAT,
+            kind = if (terminal) AgentKind.TERMINAL else AgentKind.CHAT,
             agentType = agent.string("agent") ?: "",
             model = agent.string("model"),
             title = agent.string("title") ?: "",
-            state = AgentStates.dorsalState(reported, pendingApproval = false, endedInError = false, interrupted = false),
+            state = AgentStates.dorsalState(
+                reported,
+                pendingApproval = false,
+                endedInError = evidence == ExitEvidence.ERROR,
+                interrupted = evidence == ExitEvidence.STOPPED,
+            ),
             updatedAt = agent.long("updatedAt") ?: 0L,
             lastMessage = agent.string("lastAssistantMessage"),
         )

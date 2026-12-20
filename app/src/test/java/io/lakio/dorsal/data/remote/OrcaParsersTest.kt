@@ -101,7 +101,7 @@ class OrcaParsersTest {
                 "worktreeId":"w1","title":"t","updatedAt":42,"lastAssistantMessage":"m"},
                {"orcaSessionId":"s2","kind":"chat","agent":"codex","state":"strange","worktreeId":"w1"}]"""
         )
-        val parsed = parseAgents(agents, logs::add)
+        val parsed = parseAgents(agents, log = logs::add)
         assertEquals("s1", parsed[0].sessionId)
         assertEquals("claude", parsed[0].agentType)
         assertEquals(AgentState.RUNNING, parsed[0].state)
