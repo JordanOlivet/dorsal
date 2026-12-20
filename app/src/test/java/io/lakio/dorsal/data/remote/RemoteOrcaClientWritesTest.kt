@@ -15,11 +15,13 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -279,6 +281,29 @@ class RemoteOrcaClientWritesTest {
                 val params = checkNotNull(server.lastParams("repo.update"))
                 val updates = checkNotNull(params["updates"]).jsonObject
                 assertEquals("The new name", updates["displayName"]?.jsonPrimitive?.content)
+            }
+            collected.cancel()
+        } finally {
+            scope.cancel()
+            server.stop()
+        }
+    }
+
+    @Test
+    fun `the hide stamps hiddenAt and the show clears it to null`() {
+        val recordings = loadRecordings() + ("repo.update" to JsonObject(emptyMap()))
+        val (server, client, scope) = harness(recordings)
+        try {
+            val collected = scope.launch { client.snapshot.collect {} }
+            runBlocking {
+                withTimeout(TIMEOUT_MS) { client.connection.first { it.state == ConnectionState.CONNECTED } }
+                client.setProjectHidden("p1", true)
+                val stamped = checkNotNull(server.lastParams("repo.update"))["updates"]?.jsonObject
+                val moment = checkNotNull(stamped?.get("hiddenAt")?.jsonPrimitive?.content).toLong()
+                assertTrue(moment > 0)
+                client.setProjectHidden("p1", false)
+                val cleared = checkNotNull(server.lastParams("repo.update"))["updates"]?.jsonObject
+                assertTrue(cleared?.get("hiddenAt") is JsonNull)
             }
             collected.cancel()
         } finally {
