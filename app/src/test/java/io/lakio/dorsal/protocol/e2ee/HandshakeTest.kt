@@ -121,4 +121,24 @@ class HandshakeTest {
         assertTrue(authenticatedMatches(wire, hash))
         assertTrue(!authenticatedMatches(wire, ByteArray(32) { 5 }))
     }
+
+    @Test
+    fun `the auth rejection reads its code and the device it names`() {
+        val keyed = parseAuthError("""{"type":"e2ee_error","error":{"code":"bad_proof","deviceId":"dev-9"}}""")
+        assertNotNull(keyed, "the host's rejection frame does not parse")
+        assertEquals("bad_proof", keyed!!.error.code)
+        assertEquals("dev-9", keyed.error.deviceId)
+        val bare = parseAuthError("""{"type":"e2ee_error","error":{"code":"bad_auth"}}""")
+        assertEquals("bad_auth", bare!!.error.code)
+        assertNull(bare.error.deviceId, "a rejection that names no device carries no deviceId")
+    }
+
+    @Test
+    fun `a frame that is not an auth rejection reads as no error`() {
+        // An extra field must not blind the code: the rejection is read leniently on purpose.
+        assertNotNull(parseAuthError("""{"type":"e2ee_error","error":{"code":"bad_auth","hint":"x"}}"""))
+        assertNull(parseAuthError("""{"type":"e2ee_authenticated","v":2}"""))
+        assertNull(parseAuthError("""{"type":"e2ee_error"}"""))
+        assertNull(parseAuthError("not json"))
+    }
 }
