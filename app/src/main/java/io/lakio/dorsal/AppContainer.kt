@@ -98,7 +98,11 @@ class AppContainer(
      * be overwritten by that copy — nor must a removed instance come back with a key and no token.
      */
     internal fun applyDeviceKey(instanceId: String, deviceId: String) {
-        val current = instances.instances.value.singleOrNull { it.id == instanceId } ?: return
+        val current = instances.instances.value.singleOrNull { it.id == instanceId }
+        if (current == null) {
+            Log.w(TAG, "a registration named the device $deviceId for $instanceId, which is gone; nothing stands for it")
+            return
+        }
         instances.upsert(current.copy(deviceId = deviceId))
     }
 
