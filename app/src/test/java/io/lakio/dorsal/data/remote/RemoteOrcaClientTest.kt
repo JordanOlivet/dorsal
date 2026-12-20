@@ -2,10 +2,15 @@ package io.lakio.dorsal.data.remote
 
 import io.lakio.dorsal.data.FakeCredentialVault
 import io.lakio.dorsal.data.SnapshotCache
+import io.lakio.dorsal.domain.AgentKind
+import io.lakio.dorsal.domain.AgentState
 import io.lakio.dorsal.domain.ConnectionState
+import io.lakio.dorsal.domain.ConversationEvent
 import io.lakio.dorsal.domain.FleetSnapshot
 import io.lakio.dorsal.domain.Instance
+import io.lakio.dorsal.domain.Message
 import io.lakio.dorsal.domain.Project
+import io.lakio.dorsal.domain.ToolCall
 import io.lakio.dorsal.protocol.e2ee.generateX25519KeyPair
 import io.lakio.dorsal.protocol.integration.FakeOrcaServer
 import java.io.File
@@ -59,6 +64,22 @@ class RemoteOrcaClientTest {
         }
     }
 
+    // A client against the fake server replaying these recordings: the server, the client and the
+    // scope that owns them, so a test stops all three in its finally.
+    private fun harness(recordings: Map<String, JsonObject>): Triple<FakeOrcaServer, RemoteOrcaClient, CoroutineScope> {
+        val server = FakeOrcaServer(generateX25519KeyPair(), recordings)
+        val url = server.start(connections = 1)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val vault = FakeCredentialVault()
+        vault.putToken(INSTANCE_ID, "integration-test-token")
+        val client = RemoteOrcaClient(
+            Instance(INSTANCE_ID, "Desk", url, server.desktopPublicKeyB64, null, null),
+            vault,
+            scope
+        )
+        return Triple(server, client, scope)
+    }
+
     @Test
     fun `the client folds the recorded listings into a snapshot`() {
         val server = FakeOrcaServer(generateX25519KeyPair(), loadRecordings())
@@ -87,6 +108,60 @@ class RemoteOrcaClientTest {
             snapshot.projects.forEach {
                 assertTrue("project ${it.id} carried ${it.color}", it.color.matches(COLOR))
             }
+        } finally {
+            scope.cancel()
+            server.stop()
+        }
+    }
+
+    // The panes of the two terminal agents the recorded agent.list names, one live and one whose
+    // process exited with an error: the join the fold makes, end to end over the wire.
+    private fun terminalPanes() = json.parseToJsonElement(
+        """{"terminals":[
+            {"handle":"term_live","tabId":"cfb9c5c6-1552-bf2b-18c5-1dafbe52e537",
+             "leafId":"bee4670c-b466-fbb2-2556-682c16a218c6","connected":true,"writable":true},
+            {"handle":"term_dead","tabId":"d59e2d84-5d3b-3091-d0cb-32ae61a106c4",
+             "leafId":"e407b395-8332-b968-6c2c-a992a2b8ace1","connected":false,"writable":false,
+             "exitCause":{"kind":"exited","exitCode":1}}]}"""
+    ).jsonObject
+
+    @Test
+    fun `the recorded terminal agents take their states from the panes they join`() {
+        val recordings = loadRecordings() + ("terminal.list" to terminalPanes())
+        val (server, client, scope) = harness(recordings)
+        try {
+            val snapshot = runBlocking { withTimeout(TIMEOUT_MS) { client.snapshot.first() } }
+            val bySession = snapshot.agents.associateBy { it.sessionId }
+            val live = bySession["22cfd4f3-e8ec-483b-922d-69023b491363"]
+            val dead = bySession["c6d1b712-f044-4cd6-86c1-284d9f75e88c"]
+            assertEquals(AgentKind.TERMINAL, live?.kind)
+            assertEquals(AgentState.RUNNING, live?.state)
+            // The pane's process exited with a code: the agent errored, whatever Orca reported.
+            assertEquals(AgentState.ERROR, dead?.state)
+        } finally {
+            scope.cancel()
+            server.stop()
+        }
+    }
+
+    @Test
+    fun `a terminal agent's conversation reads its transcript instead of refusing`() {
+        val recordings = loadRecordings() + ("terminal.list" to terminalPanes())
+        val (server, client, scope) = harness(recordings)
+        try {
+            val snapshot = runBlocking { withTimeout(TIMEOUT_MS) { client.snapshot.first() } }
+            val terminal = snapshot.agents.first { it.kind == AgentKind.TERMINAL }
+            val event = runBlocking {
+                withTimeout(TIMEOUT_MS) { client.conversation(terminal.sessionId).first() }
+            }
+            assertTrue("the conversation emitted ${event::class}", event is ConversationEvent.Snapshot)
+            val items = (event as ConversationEvent.Snapshot).items
+            // The recorded agent.read answers nine entries, every one a message; six of them carry a
+            // tool call, which Dorsal shows as a card of its own, so fifteen items come out.
+            assertEquals(15, items.size)
+            assertEquals(9, items.count { it is Message })
+            assertEquals(6, items.count { it is ToolCall })
+            assertTrue(items.filterIsInstance<ToolCall>().all { it.name in setOf("Bash", "Edit") })
         } finally {
             scope.cancel()
             server.stop()

@@ -85,10 +85,10 @@ class ConversationViewModelTest {
 
     @Test
     fun `a failed read ends in the load error, never in a crash`() {
-        client.conversationFailure = "the terminal conversation arrives with R-2"
+        client.conversationFailure = "the host never answered agent.read"
         val vm = subscribe(viewModel())
 
-        assertEquals("the terminal conversation arrives with R-2", vm.state.value.loadError)
+        assertEquals("the host never answered agent.read", vm.state.value.loadError)
         assertEquals(emptyList<String>(), vm.state.value.items.map { it.id })
     }
 
