@@ -31,6 +31,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -88,6 +89,26 @@ class ApprovalsViewModelTest {
         assertEquals(listOf(Triple("a1", "ap1", ApprovalIntent.ALLOW_ONCE)), client.approvals)
     }
 
+    @Test
+    fun `a conversation that cannot be read leaves the screen standing and says so`() {
+        // The terminal agent of the scripted fleet: its transcript read fails, as one on a real host
+        // can. The other agent keeps its place, and the screen says what failed rather than showing
+        // an agent with nothing pending as if nothing waited (R-2.2, E.6).
+        client.unreadable += "a2"
+        val vm = subscribe(ApprovalsViewModel(FleetRepository(client, scope)))
+        client.conversations.getValue("a1").tryEmit(
+            ConversationEvent.Snapshot(listOf(approval("ap1", "Run the suite")))
+        )
+
+        val state = vm.state.value
+        assertEquals(listOf("a2", "a1"), state.entries.map { it.agent.sessionId })
+        assertEquals(listOf("Run the suite"), state.entries.last().pendingApprovals.map { it.approval.title })
+        assertEquals(
+            "the conversation of a2 could not be read: the host never answered agent.read",
+            state.readError,
+        )
+    }
+
     private fun approval(id: String, title: String) = ApprovalItem(
         id = id,
         at = 0L,
@@ -125,8 +146,16 @@ class ApprovalsViewModelTest {
             MutableStateFlow(Connection(ConnectionState.CONNECTED))
 
         val conversations = mutableMapOf<String, MutableSharedFlow<ConversationEvent>>()
+
+        /** The agents whose conversation read fails: the screen must stand, not die with it. */
+        val unreadable = mutableSetOf<String>()
+
         override fun conversation(agentSessionId: String): Flow<ConversationEvent> =
-            conversations.getOrPut(agentSessionId) { MutableSharedFlow(extraBufferCapacity = 16) }
+            if (agentSessionId in unreadable) {
+                flow { throw IllegalStateException("the host never answered agent.read") }
+            } else {
+                conversations.getOrPut(agentSessionId) { MutableSharedFlow(extraBufferCapacity = 16) }
+            }
 
         override fun changes(worktreeId: String): Flow<List<FileChange>> = flowOf(emptyList())
 

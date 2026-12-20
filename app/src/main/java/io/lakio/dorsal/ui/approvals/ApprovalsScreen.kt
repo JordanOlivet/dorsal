@@ -22,6 +22,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import io.lakio.dorsal.domain.AgentKind
 import io.lakio.dorsal.domain.ApprovalIntent
@@ -69,6 +70,17 @@ fun ApprovalsScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     contentPadding = PaddingValues(16.dp),
                 ) {
+                    // A conversation that could not be read is said, not shown as an agent with
+                    // nothing pending: the view model cannot log, so the screen carries it (E.6).
+                    state.readError?.let { error ->
+                        item(key = "readError") {
+                            Text(
+                                text = error,
+                                color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.testTag("approvalsReadError"),
+                            )
+                        }
+                    }
                     items(state.entries, key = { it.agent.sessionId }) { entry ->
                         EntryCard(
                             entry = entry,
