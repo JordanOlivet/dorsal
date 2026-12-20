@@ -19,6 +19,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
@@ -35,6 +36,10 @@ data class ApprovalsState(
     val entries: List<ApprovalEntry>,
     /** Where the screen stands with the fleet's first data (R-1.6, N.6). */
     val load: FleetLoad = FleetLoad(loading = false, error = null),
+    /** What a conversation read that failed said, null while every read went through. A view model
+     * cannot log, so the screen says it: an agent whose conversation could not be read is listed
+     * with nothing pending, and that is not the same as nothing pending (R-2.2, E.6). */
+    val readError: String? = null,
 )
 
 /** One agent that needs a person: its project, and the conversation items still unanswered. */
@@ -52,15 +57,15 @@ data class ApprovalEntry(
 @OptIn(ExperimentalCoroutinesApi::class)
 class ApprovalsViewModel(private val fleet: FleetRepository) : ViewModel() {
 
-    private val pendingByAgent: Flow<Map<String, List<ConversationItem>>> = fleet.snapshot
+    private val conversations: Flow<Conversations> = fleet.snapshot
         .map { snapshot -> snapshot.agents.filter { needsYou(it.state) }.map { it.sessionId } }
         .distinctUntilChanged()
         .flatMapLatest { ids ->
             if (ids.isEmpty()) {
-                flowOf(emptyMap())
+                flowOf(Conversations(emptyMap(), null))
             } else {
                 merge(*ids.map { fleet.conversationItems(it) }.toTypedArray())
-                    .scan(emptyMap<String, List<ConversationItem>>()) { folded, entry -> folded + entry }
+                    .scan(Conversations(emptyMap(), null)) { folded, outcome -> folded.then(outcome) }
             }
         }
 
@@ -68,7 +73,7 @@ class ApprovalsViewModel(private val fleet: FleetRepository) : ViewModel() {
         fleet.snapshot,
         fleet.connection,
         fleet.snapshotReceived,
-        pendingByAgent,
+        conversations,
     ) { snapshot, connection, received, pending ->
         ApprovalsState(
             entries = snapshot.agents
@@ -78,10 +83,11 @@ class ApprovalsViewModel(private val fleet: FleetRepository) : ViewModel() {
                     ApprovalEntry(
                         agent = agent,
                         project = projectOf(snapshot, agent),
-                        pending = pending[agent.sessionId].orEmpty().filter { it.isPending() },
+                        pending = pending.byAgent[agent.sessionId].orEmpty().filter { it.isPending() },
                     )
                 },
             load = fleetLoad(received, connection),
+            readError = pending.readError,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -125,8 +131,32 @@ private fun projectOf(snapshot: io.lakio.dorsal.domain.FleetSnapshot, agent: Age
     snapshot.worktrees.singleOrNull { it.id == agent.worktreeId }
         ?.let { worktree -> snapshot.projects.singleOrNull { it.id == worktree.projectId } }
 
-/** The conversation folded into its items, tagged with the agent it belongs to. */
-private fun FleetRepository.conversationItems(agentSessionId: String): Flow<Pair<String, List<ConversationItem>>> =
+/** What the needing-you agents' conversations hold: the items by agent, and what the last read
+ * that failed said. The error stands until the set of needing-you agents changes, which restarts
+ * the fold. */
+private data class Conversations(
+    val byAgent: Map<String, List<ConversationItem>>,
+    val readError: String?,
+) {
+    fun then(outcome: ConversationOutcome): Conversations = when (outcome) {
+        is ConversationOutcome.Items -> copy(byAgent = byAgent + (outcome.sessionId to outcome.items))
+        is ConversationOutcome.Failed -> copy(readError = outcome.message)
+    }
+}
+
+/** One agent's conversation: its items as they fold, or the read that failed. */
+private sealed interface ConversationOutcome {
+    data class Items(val sessionId: String, val items: List<ConversationItem>) : ConversationOutcome
+    data class Failed(val sessionId: String, val message: String) : ConversationOutcome
+}
+
+/** The conversation folded into its items, tagged with the agent it belongs to.
+ *
+ * A read that fails is answered, not swallowed: the agent keeps its place on the screen with
+ * nothing pending, the error is said, and the other agents' conversations go on. Without it one
+ * failed read took the whole fold with it and the screen stood on its last state (R-2.2, E.6).
+ */
+private fun FleetRepository.conversationItems(agentSessionId: String): Flow<ConversationOutcome> =
     conversation(agentSessionId)
         .scan(emptyList<ConversationItem>()) { items, event ->
             when (event) {
@@ -135,7 +165,15 @@ private fun FleetRepository.conversationItems(agentSessionId: String): Flow<Pair
                 is ConversationEvent.Removed -> items.filterNot { it.id == event.itemId }
             }
         }
-        .map { agentSessionId to it }
+        .map<List<ConversationItem>, ConversationOutcome> { ConversationOutcome.Items(agentSessionId, it) }
+        .catch { error ->
+            emit(
+                ConversationOutcome.Failed(
+                    agentSessionId,
+                    "the conversation of $agentSessionId could not be read: ${error.message}",
+                )
+            )
+        }
 
 private fun List<ConversationItem>.with(item: ConversationItem): List<ConversationItem> {
     val index = indexOfFirst { it.id == item.id }

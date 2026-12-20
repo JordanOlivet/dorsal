@@ -4,6 +4,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import io.lakio.dorsal.domain.Agent
 import io.lakio.dorsal.domain.AgentKind
@@ -78,6 +79,32 @@ class ApprovalsScreenTest {
             "the empty text shows while the fleet is still loading",
             composeRule.onAllNodesWithText("Nothing needs you.").fetchSemanticsNodes().isEmpty(),
         )
+    }
+
+    @Test
+    fun `a conversation that could not be read is said, and the agent still stands`() {
+        composeRule.setContent {
+            ApprovalsScreen(
+                state = ApprovalsState(
+                    entries = listOf(
+                        ApprovalEntry(
+                            agent = agent("t1", AgentKind.TERMINAL, AgentState.NEEDS_REPLY),
+                            project = project(),
+                            pending = emptyList(),
+                        ),
+                    ),
+                    readError = "the conversation of t1 could not be read: the host never answered",
+                ),
+                onRespondApproval = { _, _, _ -> },
+                onRespondQuestion = { _, _, _ -> },
+                onSend = { _, _ -> },
+                onOpenAgent = {},
+                onBack = {},
+            )
+        }
+
+        composeRule.onNodeWithTag("approvalsReadError").assertIsDisplayed()
+        composeRule.onNodeWithText("one • Work on t1").assertIsDisplayed()
     }
 
     private fun setScreen() {
