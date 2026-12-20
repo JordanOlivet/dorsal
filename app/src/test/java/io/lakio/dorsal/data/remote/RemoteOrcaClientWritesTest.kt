@@ -445,7 +445,12 @@ class RemoteOrcaClientWritesTest {
                 val params = checkNotNull(server.lastParams("agent.launch"))
                 val target = checkNotNull(params["target"]).jsonObject
                 assertEquals("existing", target["kind"]?.jsonPrimitive?.content)
-                assertNotNull(target["worktree"])
+                // The worktree the agent already has, from the recorded agent.list row — not merely
+                // one that is present.
+                assertEquals(
+                    "dc688b3c-12eb-d367-779a-694df4136db9::C:/synthetic/720992b0",
+                    target["worktree"]?.jsonPrimitive?.content,
+                )
                 assertEquals("terminal", params["surface"]?.jsonPrimitive?.content)
                 // A restart opens the agent: it carries no prompt.
                 assertNull(params["prompt"])

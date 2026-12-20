@@ -155,6 +155,11 @@ class RemoteOrcaClientTest {
                 withTimeout(TIMEOUT_MS) { client.conversation(terminal.sessionId).first() }
             }
             assertTrue("the conversation emitted ${event::class}", event is ConversationEvent.Snapshot)
+            // The read addresses the agent by its session id and asks Orca's own maximum, so a
+            // replay keyed by method name alone cannot hide a wrong id or limit.
+            val params = checkNotNull(server.lastParams("agent.read"))
+            assertEquals(terminal.sessionId, params["id"]?.jsonPrimitive?.content)
+            assertEquals("100", params["limit"]?.jsonPrimitive?.content)
             val items = (event as ConversationEvent.Snapshot).items
             // The recorded agent.read answers nine entries, every one a message; six of them carry a
             // tool call, which Dorsal shows as a card of its own, so fifteen items come out.

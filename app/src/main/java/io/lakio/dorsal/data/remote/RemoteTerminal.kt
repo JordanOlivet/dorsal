@@ -4,10 +4,10 @@ import io.lakio.dorsal.domain.Agent
 import io.lakio.dorsal.domain.AgentKind
 import io.lakio.dorsal.domain.ConversationEvent
 import io.lakio.dorsal.domain.FleetSnapshot
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flow
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
@@ -45,24 +45,31 @@ internal fun terminalConversation(
     fleet.collect { snapshot ->
         val agent = snapshot?.agents?.singleOrNull { it.sessionId == agentSessionId }
         if (agent == seen) return@collect
+        val result = try {
+            call(
+                "agent.read",
+                JsonObject(
+                    mapOf(
+                        "id" to JsonPrimitive(agentSessionId),
+                        "limit" to JsonPrimitive(TRANSCRIPT_LIMIT),
+                    )
+                ),
+            )
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: OrcaRemoteException) {
+            // A read that failed leaves the conversation on what it holds, and the next movement of
+            // the agent's row reads it again. A transcript has no subscription to replay — the chat
+            // conversation survives a reconnect because its subscription is — so one blip must not
+            // end the screen: `seen` stays where it was, and this agent is read once more.
+            log("the transcript of $agentSessionId could not be read; the next fleet movement retries")
+            return@collect
+        }
         seen = agent
-        val result = call(
-            "agent.read",
-            JsonObject(
-                mapOf(
-                    "id" to JsonPrimitive(agentSessionId),
-                    "limit" to JsonPrimitive(TRANSCRIPT_LIMIT),
-                )
-            ),
-        )
         val items = parseTranscript(result, agentSessionId, agent?.updatedAt ?: 0L, log)
         emit(ConversationEvent.Snapshot(items))
     }
 }
-
-/** The panes of a `terminal.list` answer, by the `paneKey` an agent row carries. */
-internal fun panesOf(answer: JsonObject): Map<String, TerminalPane> =
-    parseTerminalPanes((answer["terminals"] as? JsonArray) ?: JsonArray(emptyList()))
 
 /** The kind of an agent the fleet holds, null when the fleet holds no such agent. */
 internal fun kindOf(fleet: FleetSnapshot?, agentSessionId: String): AgentKind? =
