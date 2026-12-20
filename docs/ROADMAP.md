@@ -23,6 +23,8 @@
   - [ ] R-2.9 The transcript's missing clock: a terminal agent's transcript entries carry no timestamp, so the conversation shows the agent's last change on every entry and the drawer's date grouping has nothing to read for one (R-2.2) — what the screen says instead is not settled
   - [ ] R-2.10 The instance endpoint editor: Dorsal stores one endpoint per instance and offers no way to correct one saved to an address the phone cannot reach — R-2.8's probe met it, the instance sat on a LAN IP while the phone left by Tailscale, and the app had only rename and remove (the user's word, 2026-12-20) — either an editor in the settings, or a pairing that advertises a reachable endpoint
   - [ ] R-2.11 The restart of a terminal agent: the restart opens a second agent in the workspace rather than bringing the stopped one back (R-2.8, proven live); documented for now, and this subject decides what the UI should do — close the old pane first, or stop offering the restart on a terminal agent
+  - [ ] R-2.12 The project screen's default-model row: it renders no chips and no word on an empty catalog, while the launch screen says the launch runs on the host's default — found at R-2.3's review; the row was always empty on a real host and the user's word (D.1) scoped the text to the launch screen, and this subject gives the row its line (the user's word, 2026-12-20)
+  - [ ] R-2.13 The mutate refusal read: `RemoteOrcaClient.mutate` reads the refusal with `result["refusal"]?.jsonObject`, which throws on a refusal that is not an object — the crash the R-2.3 review fixed in `describeCatalog`, pre-existing on main and outside that diff; this subject reads it leniently, the boundary convention `JsonReaders` states (the user's word, 2026-12-20)
 
 ## Dropped
 
