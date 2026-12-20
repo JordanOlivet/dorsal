@@ -26,6 +26,10 @@ class FakeCredentialVault : CredentialVault {
 
     override fun deviceKey(instanceId: String): ByteArray? = deviceKeys[instanceId]
 
+    override fun removeDeviceKey(instanceId: String) {
+        deviceKeys.remove(instanceId)
+    }
+
     override fun remove(instanceId: String) {
         tokens.remove(instanceId)
         deviceKeys.remove(instanceId)

@@ -18,6 +18,10 @@ interface CredentialVault {
      *  but Dorsal could not keep is logged instead of reported as done (R-2.4). */
     fun putDeviceKey(instanceId: String, secret: ByteArray): Boolean
     fun deviceKey(instanceId: String): ByteArray?
+
+    /** Drops the device key and keeps the pairing token: a key the host refused must not be tried
+     *  again on the next connection, or the loop rejects it forever (R-2.4, D.3). */
+    fun removeDeviceKey(instanceId: String)
     fun remove(instanceId: String)
 }
 

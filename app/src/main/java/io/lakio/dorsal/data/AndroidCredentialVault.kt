@@ -45,6 +45,11 @@ class AndroidCredentialVault(private val file: File, private val scope: Coroutin
 
     override fun deviceKey(instanceId: String): ByteArray? = open(instanceId, mutable.value[instanceId]?.deviceKeyB64)
 
+    override fun removeDeviceKey(instanceId: String) {
+        if (instanceId !in mutable.value) return
+        put(instanceId) { it.copy(deviceKeyB64 = null) }
+    }
+
     override fun remove(instanceId: String) {
         val updated = mutable.value - instanceId
         mutable.value = updated

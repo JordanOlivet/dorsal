@@ -84,6 +84,10 @@ class AppContainer(
                 credentials,
                 scope,
                 SnapshotCache(cacheFileFor(instance.id), scope),
+                // The fork's device id stands on the instance, so the next connection signs in with
+                // the key and not with the token row (R-2.4). The cache keys on the id and the
+                // endpoint, both untouched by it, so the same client stands and no connection drops.
+                onDeviceKeyRegistered = { deviceId -> instances.upsert(instance.copy(deviceId = deviceId)) },
             )
         }
     }

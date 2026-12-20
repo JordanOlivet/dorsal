@@ -5,6 +5,8 @@ import io.lakio.dorsal.protocol.e2ee.E2EEAuthenticatedWire
 import io.lakio.dorsal.protocol.e2ee.E2EEAuthWire
 import io.lakio.dorsal.protocol.e2ee.E2EECipher
 import io.lakio.dorsal.protocol.e2ee.E2EEDirection
+import io.lakio.dorsal.protocol.e2ee.E2EEErrorBody
+import io.lakio.dorsal.protocol.e2ee.E2EEErrorWire
 import io.lakio.dorsal.protocol.e2ee.E2EEPayloadKind
 import io.lakio.dorsal.protocol.e2ee.E2EEReadyWire
 import io.lakio.dorsal.protocol.e2ee.E2EESelectionWire
@@ -224,6 +226,13 @@ class FakeOrcaServer(
                 else -> false
             }
             if (!accepted) {
+                // The live host seals the rejection before closing it (mobile-e2ee-auth-validation.ts),
+                // so a client reads the code instead of meeting a closed socket (docs/PROTOCOL.md 3.4).
+                sealAndSend(
+                    webSocket,
+                    session,
+                    json.encodeToString(E2EEErrorWire("e2ee_error", E2EEErrorBody("bad_auth")))
+                )
                 webSocket.close(4001, "Invalid e2ee_auth")
                 return
             }
