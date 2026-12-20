@@ -99,8 +99,8 @@ class LiveCredentialMigrationProbeTest {
         val fatal = AtomicReference<String?>(null)
         connection.start({ states += it }, { fatal.set(it) })
         try {
-            awaitValue("the connection to reach CONNECTED") {
-                states.any { it.state == ConnectionState.CONNECTED }
+            awaitValue("the connection to reach CONNECTED or to be ended") {
+                states.any { it.state == ConnectionState.CONNECTED } || fatal.get() != null
             }
         } catch (error: Throwable) {
             connection.close()

@@ -87,9 +87,19 @@ class AppContainer(
                 // The fork's device id stands on the instance, so the next connection signs in with
                 // the key and not with the token row (R-2.4). The cache keys on the id and the
                 // endpoint, both untouched by it, so the same client stands and no connection drops.
-                onDeviceKeyRegistered = { deviceId -> instances.upsert(instance.copy(deviceId = deviceId)) },
+                onDeviceKeyRegistered = { deviceId -> applyDeviceKey(instance.id, deviceId) },
             )
         }
+    }
+
+    /**
+     * The device id a registration named, read fresh off the stored instance: the client was built
+     * with a copy of it, and a rename or a removal that landed while the connection lived must not
+     * be overwritten by that copy — nor must a removed instance come back with a key and no token.
+     */
+    internal fun applyDeviceKey(instanceId: String, deviceId: String) {
+        val current = instances.instances.value.singleOrNull { it.id == instanceId } ?: return
+        instances.upsert(current.copy(deviceId = deviceId))
     }
 
     // An instance named by its endpoint carries slashes and colons: the cache file keeps only the
