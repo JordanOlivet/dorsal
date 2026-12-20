@@ -187,28 +187,34 @@ class RemoteOrcaClient(
             Log.w(TAG, "the model catalog for $type could not be read; its launch runs on the host's default", error)
             return emptyList()
         }
+        var answer = first
         var models = parseModelCatalog(first)
         if (first.boolean("listingInProgress") == true) {
             // The listing runs host-side: one waiting read settles it, bounded by the call's timeout.
-            models = try {
-                parseModelCatalog(
-                    host.call(
-                        "agentSession.modelCatalog",
-                        JsonObject(
-                            mapOf(
-                                "agent" to JsonPrimitive(type),
-                                "waitForListing" to JsonPrimitive(true),
-                            )
-                        ),
-                    )
+            val waited = try {
+                host.call(
+                    "agentSession.modelCatalog",
+                    JsonObject(
+                        mapOf(
+                            "agent" to JsonPrimitive(type),
+                            "waitForListing" to JsonPrimitive(true),
+                        )
+                    ),
                 )
             } catch (error: OrcaRemoteException) {
                 Log.w(TAG, "the waiting read of the model catalog for $type did not settle; the provisional rows stand", error)
-                models
+                null
+            }
+            if (waited != null) {
+                answer = waited
+                models = parseModelCatalog(waited)
             }
         }
         if (models.isEmpty()) {
-            Log.w(TAG, "the model catalog for $type lists no model (${describeCatalog(first)}); its launch runs on the host's default")
+            Log.w(TAG, "the model catalog for $type lists no model (${describeCatalog(answer)}); its launch runs on the host's default")
+        } else {
+            // The proof line of a read the device run has not reached yet (docs/PROTOCOL.md section 8).
+            Log.i(TAG, "the model catalog for $type lists ${models.size} models")
         }
         return models
     }

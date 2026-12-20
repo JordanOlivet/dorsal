@@ -126,12 +126,59 @@ class RemoteOrcaClientTest {
                     client.connection.first { it.state == ConnectionState.CONNECTED }
                     val emissions = client.installedAgents.toList()
                     assertEquals(2, emissions.size)
-                    assertTrue("the first emission carried models", emissions.first().all { it.models.isEmpty() })
+                    assertTrue("the first emission carried no models", emissions.first().all { it.models.isEmpty() })
                     val claude = emissions.last().single { it.type == "claude" }
                     assertEquals(
                         listOf(ModelOption("claude-opus-5-5", "Opus 5.5"), ModelOption("claude-sonnet-5-5", "Sonnet 5.5")),
                         claude.models,
                     )
+                }
+            }
+            collecting.cancel()
+        } finally {
+            scope.cancel()
+            server.stop()
+        }
+    }
+
+    @Test
+    fun `a listing in progress is settled by one waiting read`() {
+        val recordings = (loadRecordings() - "agentSession.modelCatalog") + mapOf(
+            "agentSession.agents" to json.parseToJsonElement(
+                """{"agents":[{"agent":"claude","capabilities":{"mcpServers":true}}]}"""
+            ).jsonObject,
+        )
+        val server = FakeOrcaServer(
+            generateX25519KeyPair(),
+            recordings,
+            sequences = mapOf(
+                "agentSession.modelCatalog" to listOf(
+                    json.parseToJsonElement("""{"origin":"probe","listingInProgress":true}""").jsonObject,
+                    json.parseToJsonElement(
+                        """{"origin":"probe","models":[{"id":"claude-opus-5-5","label":"Opus 5.5","isDefault":true,"efforts":[]}]}"""
+                    ).jsonObject,
+                )
+            ),
+        )
+        val url = server.start(connections = 1)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val vault = FakeCredentialVault()
+        vault.putToken(INSTANCE_ID, "integration-test-token")
+        val client = RemoteOrcaClient(
+            Instance(INSTANCE_ID, "Desk", url, server.desktopPublicKeyB64, null, null),
+            vault,
+            scope
+        )
+        try {
+            val collecting = scope.launch { client.snapshot.collect { } }
+            runBlocking {
+                withTimeout(TIMEOUT_MS) {
+                    client.connection.first { it.state == ConnectionState.CONNECTED }
+                    val emissions = client.installedAgents.toList()
+                    val claude = emissions.last().single { it.type == "claude" }
+                    assertEquals(listOf(ModelOption("claude-opus-5-5", "Opus 5.5")), claude.models)
+                    assertEquals(2, server.requestCount("agentSession.modelCatalog"))
+                    assertEquals(true, server.lastParams("agentSession.modelCatalog")?.boolean("waitForListing"))
                 }
             }
             collecting.cancel()
@@ -152,7 +199,7 @@ class RemoteOrcaClientTest {
                     val emissions = client.installedAgents.toList()
                     assertEquals(2, emissions.size)
                     assertTrue("the second emission carried no agent", emissions.last().isNotEmpty())
-                    assertTrue("the models stayed after the refusal", emissions.last().all { it.models.isEmpty() })
+                    assertTrue("the models stayed empty after the refusal", emissions.last().all { it.models.isEmpty() })
                 }
             }
             collecting.cancel()
