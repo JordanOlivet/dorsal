@@ -2,7 +2,7 @@
 
 ## Planned
 
-- [~] R-1 Dorsal — the Android companion app of Orca (mission: docs/prompt-orca-android.md)
+- [x] R-1 Dorsal — the Android companion app of Orca (mission: docs/prompt-orca-android.md)
   - [x] R-1.1 Framing: Orca research, the plan validated by the user, SPEC/ARCHITECTURE/PROTOCOL docs
   - [x] R-1.2 Gradle + Compose skeleton that compiles; the check runs the build, its unit tests and its lint
   - [x] R-1.7 Protocol spike: a JVM client pairs with a live Orca, passes the E2EE v2 handshake, lists repos, worktrees and agents
@@ -10,7 +10,7 @@
   - [x] R-1.4 MVP screens: dashboard, project selector, drawer, project detail, conversation, approvals, agent launch, diff review, add project, settings and instances
   - [x] R-1.8 Layer import guard for `ui`, with the view models (ADR-006)
   - [x] R-1.5 Orca network client: QR pairing, the real protocol, reconnection, switchable in the settings
-  - [~] R-1.6 Finishing: notifications grouped by project, dark theme, loading/empty/error states, UI tests, self-review, final report
+  - [x] R-1.6 Finishing: notifications grouped by project, dark theme, loading/empty/error states, UI tests, self-review, final report
 - [ ] R-2 The round after R-1: what the network client found it owed
   - [ ] R-2.1 CI actions at their current majors: `actions/checkout`, `astral-sh/setup-uv`
   - [ ] R-2.2 Terminal agents: the transcript, the `terminal.send` handle mapping, the error and stopped states (D.6)
