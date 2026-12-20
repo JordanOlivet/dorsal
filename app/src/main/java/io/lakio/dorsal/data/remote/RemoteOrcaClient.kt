@@ -55,6 +55,9 @@ class RemoteOrcaClient(
     private val vault: CredentialVault,
     scope: CoroutineScope,
     private val cache: SnapshotCache? = null,
+    // The device id the host named when Dorsal registered its key (R-2.4): the container persists it
+    // on the instance. A client built without one keeps the instance as paired and signs in by token.
+    onDeviceKeyRegistered: (String) -> Unit = {},
 ) : OrcaClient {
 
     // Null until the first fold: the snapshot flow must not emit the empty fleet as if it were data.
@@ -64,7 +67,7 @@ class RemoteOrcaClient(
 
     override val connection: StateFlow<Connection> = connectionState
 
-    private val host = RemoteConnection(instance, vault, scope)
+    private val host = RemoteConnection(instance, vault, scope, onDeviceKeyRegistered)
 
     // The git and project side of the writes, which reads no fold and no pane: the client holds it
     // and delegates the overrides to it.

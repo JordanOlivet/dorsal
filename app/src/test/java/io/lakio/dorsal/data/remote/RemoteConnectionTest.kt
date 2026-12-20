@@ -16,7 +16,12 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -36,7 +41,13 @@ class RemoteConnectionTest {
         val server = FakeOrcaServer(generateX25519KeyPair(), emptyMap(), silentHello = true)
         val url = server.start(connections = 3)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-        val connection = RemoteConnection(instanceAt(url), FakeCredentialVault(), scope, handshakeTimeoutMs = 300)
+        val connection = RemoteConnection(
+            instanceAt(url),
+            FakeCredentialVault(),
+            scope,
+            onDeviceKeyRegistered = {},
+            handshakeTimeoutMs = 300,
+        )
         val states = ConcurrentLinkedQueue<Connection>()
         try {
             connection.start({ states += it }, { })
@@ -59,7 +70,13 @@ class RemoteConnectionTest {
         val url = server.start(connections = 1)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val broken = instanceAt(url).copy(hostKey = "@@not-base64@@")
-        val connection = RemoteConnection(broken, FakeCredentialVault(), scope, handshakeTimeoutMs = 500)
+        val connection = RemoteConnection(
+            broken,
+            FakeCredentialVault(),
+            scope,
+            onDeviceKeyRegistered = {},
+            handshakeTimeoutMs = 500,
+        )
         val fatal = AtomicReference<String?>(null)
         try {
             connection.start({ }, { fatal.set(it) })
@@ -74,7 +91,116 @@ class RemoteConnectionTest {
         }
     }
 
+    // R-2.4: the token connection registers a device key, the container's answer moves the instance
+    // to the fork the host named, and the next connection signs in with that key and not with it.
+    @Test
+    fun `the client registers its device key on the token connection and signs in with it next`() {
+        val server = FakeOrcaServer(generateX25519KeyPair(), hostAnswers(listOf("pairing.device-key.v1")))
+        val url = server.start(connections = 2)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val vault = FakeCredentialVault().apply { putToken("instance-1", "a-token") }
+        val registered = mutableListOf<String>()
+        var instance = Instance("instance-1", "Desk", url, server.desktopPublicKeyB64, "token-row", null)
+        val first = RemoteConnection(
+            instance,
+            vault,
+            scope,
+            onDeviceKeyRegistered = { deviceId ->
+                registered += deviceId
+                instance = instance.copy(deviceId = deviceId)
+            },
+            handshakeTimeoutMs = 500,
+        )
+        val states = ConcurrentLinkedQueue<Connection>()
+        val fatal = AtomicReference<String?>(null)
+        try {
+            first.start({ states += it }, { fatal.set(it) })
+            runBlocking {
+                withTimeout(WAIT_MS) {
+                    while (states.none { it.state == ConnectionState.CONNECTED } || vault.deviceKey("instance-1") == null) {
+                        delay(POLL_MS)
+                    }
+                }
+            }
+            assertNull("a registered key did not end the connection", fatal.get())
+            assertEquals("the host named one fork and Dorsal answered it once", listOf("fork-1"), registered)
+            assertEquals("the instance signs in with the fork, not the token row", "fork-1", instance.deviceId)
+            assertNotNull("the key the host registered is the one the vault seals", vault.deviceKey("instance-1"))
+            first.close()
+
+            val keyed = RemoteConnection(instance, vault, scope, onDeviceKeyRegistered = {}, handshakeTimeoutMs = 500)
+            val keyedStates = ConcurrentLinkedQueue<Connection>()
+            try {
+                keyed.start({ keyedStates += it }, { fatal.set(it) })
+                runBlocking {
+                    withTimeout(WAIT_MS) {
+                        while (keyedStates.none { it.state == ConnectionState.CONNECTED }) delay(POLL_MS)
+                    }
+                }
+            } finally {
+                keyed.close()
+            }
+        } finally {
+            first.close()
+            scope.cancel()
+            server.stop()
+        }
+    }
+
+    // R-2.4, D.3: a key the host does not hold is dropped, and the instance goes on with its token
+    // instead of presenting the same key on every retry.
+    @Test
+    fun `a device key the host refuses falls back to the pairing token`() {
+        val server = FakeOrcaServer(generateX25519KeyPair(), hostAnswers(emptyList()))
+        val url = server.start(connections = 2)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val vault = FakeCredentialVault().apply {
+            putToken("instance-1", "a-token")
+            putDeviceKey("instance-1", ByteArray(32) { 4 })
+        }
+        val instance = Instance("instance-1", "Desk", url, server.desktopPublicKeyB64, "a-device-the-host-does-not-know", null)
+        val connection = RemoteConnection(
+            instance,
+            vault,
+            scope,
+            onDeviceKeyRegistered = {},
+            handshakeTimeoutMs = 500,
+        )
+        val states = ConcurrentLinkedQueue<Connection>()
+        val fatal = AtomicReference<String?>(null)
+        try {
+            connection.start({ states += it }, { fatal.set(it) })
+            runBlocking {
+                withTimeout(WAIT_MS) {
+                    while (states.none { it.state == ConnectionState.CONNECTED } || vault.deviceKey("instance-1") != null) {
+                        delay(POLL_MS)
+                    }
+                }
+            }
+            assertNull("the refused key is dropped from the vault", vault.deviceKey("instance-1"))
+            assertNull("a refused key is not a dead instance while the token stands", fatal.get())
+            assertNotNull("the token stands after the fallback", vault.token("instance-1"))
+        } finally {
+            connection.close()
+            scope.cancel()
+            server.stop()
+        }
+    }
+
     private fun instanceAt(endpoint: String) = Instance("conn-test", "Desk", endpoint, hostKeyB64, null, null)
+
+    // The host's answers the connection needs to reach CONNECTED: the version and the capabilities
+    // the migration gates on, the capabilities update, and the fork a registration names.
+    private fun hostAnswers(capabilities: List<String>) = mapOf(
+        "status.get" to JsonObject(
+            mapOf(
+                "runtimeProtocolVersion" to JsonPrimitive(3),
+                "capabilities" to JsonArray(capabilities.map { JsonPrimitive(it) }),
+            )
+        ),
+        "runtime.clientCapabilities.update" to JsonObject(emptyMap()),
+        "pairing.registerDeviceKey" to JsonObject(mapOf("deviceId" to JsonPrimitive("fork-1"))),
+    )
 
     private companion object {
         const val WAIT_MS = 8_000L

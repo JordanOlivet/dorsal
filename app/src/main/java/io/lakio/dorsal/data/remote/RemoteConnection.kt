@@ -16,6 +16,7 @@ import io.lakio.dorsal.protocol.e2ee.buildHello
 import io.lakio.dorsal.protocol.e2ee.deriveSessionKeys
 import io.lakio.dorsal.protocol.e2ee.encodeTranscript
 import io.lakio.dorsal.protocol.e2ee.generateX25519KeyPair
+import io.lakio.dorsal.protocol.e2ee.parseAuthError
 import io.lakio.dorsal.protocol.e2ee.parseAuthenticated
 import io.lakio.dorsal.protocol.e2ee.parseHello
 import io.lakio.dorsal.protocol.e2ee.parseReady
@@ -79,6 +80,9 @@ class RemoteConnection(
     private val instance: Instance,
     private val vault: CredentialVault,
     private val scope: CoroutineScope,
+    // The device id the host named when Dorsal registered its key (R-2.4): the container persists it
+    // on the instance, so the next connection signs in with the fork and not with the token row.
+    private val onDeviceKeyRegistered: (String) -> Unit,
     // The handshake's patience: the production value, injectable so a test can watch a silent host
     // time out without waiting the fifteen seconds.
     private val handshakeTimeoutMs: Long = HANDSHAKE_TIMEOUT_MS,
@@ -96,6 +100,12 @@ class RemoteConnection(
 
     @Volatile
     private var live: Session? = null
+
+    // The device id the registration named on an earlier connection of this process: it stands ahead
+    // of the stored instance, whose rewrite the container runs through the callback (R-2.4). Without
+    // it a reconnect presents the key against the token row's id, which the host refuses.
+    @Volatile
+    private var registeredDeviceId: String? = null
 
     init {
         // The fleet subscription the E.3 probe settled: a census, then an updated frame per change,
@@ -145,15 +155,21 @@ class RemoteConnection(
                     val session = openAndHandshake()
                     live = session
                     val routing = launch { route(session) }
+                    var migration: Job? = null
                     try {
-                        checkVersion(session)
+                        val hostCapabilities = checkVersion(session)
                         sendCapabilities(session)
                         replaySubscriptions(session)
                         onState(Connection(ConnectionState.CONNECTED))
+                        // The device-key migration runs beside the reader (R-2.4): a host that takes
+                        // the socket and never answers the registration must not delay the fleet, and
+                        // one that refuses it must not end the connection — the instance keeps its token.
+                        migration = launch { migrate(session, hostCapabilities) }
                         // The reader ends when the socket dies; the loop below then retries.
                         routing.join()
                     } finally {
                         routing.cancel()
+                        migration?.cancel()
                     }
                 }
                 attempt = 0
@@ -206,7 +222,7 @@ class RemoteConnection(
         )
         val opened = Session(client, webSocket, frames)
         try {
-            opened.stream = handshake(webSocket, frames)
+            handshake(opened, webSocket, frames)
         } catch (error: Throwable) {
             opened.close()
             throw error
@@ -216,7 +232,7 @@ class RemoteConnection(
 
     // The handshake and the auth: hello and ready in clear, the session validated against the pinned
     // key, then the first sealed frame the auth with the credential the vault holds.
-    private suspend fun handshake(webSocket: WebSocket, frames: Channel<Any>): E2EEStream {
+    private suspend fun handshake(opened: Session, webSocket: WebSocket, frames: Channel<Any>) {
         val keyPair = generateX25519KeyPair()
         val clientNonce = ByteArray(32).also { SecureRandom().nextBytes(it) }
         val helloText = buildHello(keyPair.publicKey, clientNonce)
@@ -244,25 +260,51 @@ class RemoteConnection(
             handshake.desktopNonce
         )
         val stream = E2EEStream(keys, cipher)
+        // Whether this attempt signs in with a key decides what a rejection costs (R-2.4, D.3).
+        val deviceKeyUsed = vault.deviceKey(instance.id) != null
         val auth = authFrame(keys.transcriptHash)
         webSocket.send(Base64.getEncoder().encodeToString(stream.seal(auth.toByteArray(), E2EEPayloadKind.TEXT)))
         // The host seals its answer like every frame after the ready: open it before parsing.
         val sealed = Base64.getDecoder().decode(awaitText(frames))
         val payload = stream.open(sealed, E2EEPayloadKind.TEXT)
             ?: throw OrcaRemoteException("the host's answer did not open")
-        val authenticated = parseAuthenticated(String(payload, Charsets.UTF_8))
-            ?: throw OrcaRemoteException("the host answered no authenticated frame")
+        val answer = String(payload, Charsets.UTF_8)
+        val authenticated = parseAuthenticated(answer) ?: throw authRejection(answer, deviceKeyUsed)
         if (!authenticatedMatches(authenticated, keys.transcriptHash)) {
             throw OrcaFatalException("the authenticated transcript hash differs from ours")
         }
-        return stream
+        opened.stream = stream
+        opened.transcriptHash = keys.transcriptHash
+    }
+
+    // The host seals an error frame before closing on a rejected auth (docs/PROTOCOL.md section 3.4).
+    // A key it refuses is dropped from the vault, so the next attempt signs in with the pairing token
+    // instead of presenting the same key forever; a device the host revoked ends the loop instead.
+    private fun authRejection(answer: String, deviceKeyUsed: Boolean): Throwable {
+        val code = parseAuthError(answer)?.error?.code
+            ?: return OrcaRemoteException("the host answered no authenticated frame")
+        return when (val rejection = classifyAuthRejection(code, deviceKeyUsed)) {
+            is AuthRejection.Fatal -> {
+                Log.w(TAG, "the host refused this device: $code")
+                OrcaFatalException("the host refused this device: $code; pair the instance again")
+            }
+            is AuthRejection.Fallback -> {
+                Log.w(TAG, "the host refused the device key ($code); the pairing token stands for the next attempt")
+                vault.removeDeviceKey(instance.id)
+                OrcaRemoteException("the host refused the device key: $code")
+            }
+            is AuthRejection.Retry -> {
+                Log.w(TAG, "the host refused the auth ($code); the loop retries it")
+                OrcaRemoteException("the host refused the auth: $code")
+            }
+        }
     }
 
     // The first sealed frame: the device key proof once the vault holds one, the token until then.
     private fun authFrame(transcriptHash: ByteArray): String {
         val deviceKey = vault.deviceKey(instance.id)
         if (deviceKey != null) {
-            val deviceId = instance.deviceId
+            val deviceId = registeredDeviceId ?: instance.deviceId
                 ?: throw OrcaFatalException("the instance holds a device key but no device id")
             return authWithDeviceKey(transcriptHash, deviceId, deviceKey)
         }
@@ -273,7 +315,7 @@ class RemoteConnection(
         )
     }
 
-    private suspend fun checkVersion(opened: Session) {
+    private suspend fun checkVersion(opened: Session): List<String> {
         val status = callOn(opened, "status.get")
         val version = (status["runtimeProtocolVersion"] as? JsonPrimitive)?.content?.toIntOrNull()
             ?: throw OrcaFatalException("the host carried no protocol version in its status")
@@ -282,6 +324,18 @@ class RemoteConnection(
                 "the Orca host speaks protocol version $version; Dorsal supports $SUPPORTED_PROTOCOL_VERSIONS"
             )
         }
+        // The host's own capabilities: the device-key migration registers only where one is honoured
+        // (docs/PROTOCOL.md section 5), and an absent listing reads as a host that knows none.
+        return (status["capabilities"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content } ?: emptyList()
+    }
+
+    // One registration attempt on this session (R-2.4). Its gates, its failures and its log are the
+    // migration's own; the connection only lends it the call, the transcript and the host's word.
+    private suspend fun migrate(session: Session, hostCapabilities: List<String>) {
+        CredentialMigration(vault, instance.id) { deviceId ->
+            registeredDeviceId = deviceId
+            onDeviceKeyRegistered(deviceId)
+        }.register({ method, params -> callOn(session, method, params) }, session.transcriptHash, hostCapabilities)
     }
 
     private suspend fun sendCapabilities(opened: Session) {
@@ -422,6 +476,10 @@ class RemoteConnection(
     ) {
         val correlator = RpcCorrelator()
         lateinit var stream: E2EEStream
+
+        // The transcript hash the device-key registration proves over (R-2.4): one per connection,
+        // and the proof binds to it, so a registration never carries over to another socket.
+        lateinit var transcriptHash: ByteArray
 
         fun close() {
             webSocket.close(1000, "the client disconnected")
