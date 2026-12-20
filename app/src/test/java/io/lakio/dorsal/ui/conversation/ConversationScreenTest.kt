@@ -79,7 +79,7 @@ class ConversationScreenTest {
             ConversationState(
                 items = emptyList(),
                 agent = agent(AgentKind.TERMINAL, AgentState.DONE),
-                loadError = "the terminal conversation arrives with R-2",
+                loadError = "the host never answered agent.read",
             )
         )
 

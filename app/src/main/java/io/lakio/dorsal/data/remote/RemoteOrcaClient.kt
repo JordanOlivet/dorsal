@@ -3,6 +3,7 @@ package io.lakio.dorsal.data.remote
 import android.util.Log
 import io.lakio.dorsal.data.CredentialVault
 import io.lakio.dorsal.data.SnapshotCache
+import io.lakio.dorsal.domain.Agent
 import io.lakio.dorsal.domain.AgentKind
 import io.lakio.dorsal.domain.AgentLaunch
 import io.lakio.dorsal.domain.ApprovalIntent
@@ -23,6 +24,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
@@ -105,15 +107,15 @@ class RemoteOrcaClient(
         }
     }
 
-    // The conversation of a chat agent (E.7b): one subscription per collector, folded into the
-    // events the screens collect. The fold is shared per session: the conversation and the approvals
-    // screens collect the same conversation, and the writes (E.7c) address the items and the
-    // revisions the fold holds. A terminal agent has no structured session: its conversation arrives
-    // with R-2, the session id to terminal handle mapping (the D.6 decision).
+    // The conversation of an agent (E.7b): one subscription per collector for a chat, folded into
+    // the events the screens collect. The fold is shared per session: the conversation and the
+    // approvals screens collect the same conversation, and the writes (E.7c) address the items and
+    // the revisions the fold holds.
     override fun conversation(agentSessionId: String): Flow<ConversationEvent> = flow {
         val agent = fleet.value?.agents?.singleOrNull { it.sessionId == agentSessionId }
         if (agent?.kind == AgentKind.TERMINAL) {
-            throw OrcaRemoteException("the terminal conversation arrives with R-2")
+            emitAll(terminalConversation(agentSessionId))
+            return@flow
         }
         val worktreeId = agent?.worktreeId ?: ""
         val fold = folds.getOrPut(agentSessionId) { ConversationFold { Log.w(TAG, it) } }
@@ -131,6 +133,38 @@ class RemoteOrcaClient(
             }
         } finally {
             subscription.cancel()
+        }
+    }
+
+    // The conversation of a terminal agent: the transcript Orca reads from the agent's own files,
+    // re-read on the fleet's movement. No subscription carries it — `agentSession.subscribeStatus`
+    // stays silent for terminal agents (docs/PROTOCOL.md section 8) — so the agent's own row in the
+    // snapshot is the only signal there is, and the read repeats when that row changes.
+    //
+    // Each read replaces the whole conversation: the entries carry no id of their own, so the
+    // position in the answer is the identity a re-read can hold, and the agent's last change stands
+    // in for the timestamp the entries do not carry.
+    private fun terminalConversation(agentSessionId: String): Flow<ConversationEvent> = flow {
+        var seen: Agent? = null
+        // The StateFlow answers the fleet it holds at once, so the first read needs no signal; the
+        // reads that follow wait for the agent's own row to change.
+        fleet.collect { snapshot ->
+            val agent = snapshot?.agents?.singleOrNull { it.sessionId == agentSessionId }
+            if (agent == seen) return@collect
+            seen = agent
+            val result = host.call(
+                "agent.read",
+                JsonObject(
+                    mapOf(
+                        "id" to JsonPrimitive(agentSessionId),
+                        "limit" to JsonPrimitive(TRANSCRIPT_LIMIT),
+                    )
+                ),
+            )
+            val items = parseTranscript(result, agentSessionId, agent?.updatedAt ?: 0L) {
+                Log.w(TAG, it)
+            }
+            emit(ConversationEvent.Snapshot(items))
         }
     }
 
@@ -536,6 +570,10 @@ class RemoteOrcaClient(
 
         // The bounded wait for the fleet to carry the agent a launch started.
         const val LAUNCH_JOIN_NANOS = 10_000_000_000L
+
+        // The transcript entries one read asks for: Orca's own maximum (agent-conversation-contracts
+        // .ts), so a phone screen holds the whole tail of an agent's history in one answer.
+        const val TRANSCRIPT_LIMIT = 100
 
         // The fingerprint method names the host computes the payload fingerprint with: the RPC name
         // for the send and the cancel, the domain name for the two answers (docs/PROTOCOL.md
