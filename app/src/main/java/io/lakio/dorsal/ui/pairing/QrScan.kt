@@ -48,9 +48,10 @@ import com.google.zxing.qrcode.QRCodeReader
 // the image unclosed and stopped the pipeline for good, the default 640x480 was too coarse for a
 // QR on a monitor, and no log said which of the four it was.
 
-/** Calls [onCode] with the text of a QR code the camera sees, once per distinct text. */
+/** Calls [onCode] with the text of a QR code the camera sees, once per distinct text; a text whose
+ * [onCode] answered false fires again, so re-presenting the QR after a failed pair retries. */
 @Composable
-fun QrScan(onCode: (String) -> Unit, modifier: Modifier = Modifier) {
+fun QrScan(onCode: (String) -> Boolean, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var granted by remember { mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) }
@@ -87,7 +88,8 @@ fun QrScan(onCode: (String) -> Unit, modifier: Modifier = Modifier) {
                     // analysis thread alone. Compose state written off the main thread does not
                     // recompose reliably, so the decoded text goes to [onCode] on the main one.
                     val mainExecutor = ContextCompat.getMainExecutor(ctx)
-                    var lastDecoded: String? = null
+                    val dedup = QrDedup()
+                    var decoded = false
                     var frames = 0
                     var firstFrameLogged = false
                     var frameErrorLogged = false
@@ -125,15 +127,15 @@ fun QrScan(onCode: (String) -> Unit, modifier: Modifier = Modifier) {
                                                 if (!firstFrameLogged) {
                                                     firstFrameLogged = true
                                                     Log.i(TAG, "the first analysis frame: format ${proxy.format}, ${proxy.width}x${proxy.height}, rotation ${proxy.imageInfo.rotationDegrees}")
-                                                } else if (lastDecoded == null && frames % 90 == 0) {
+                                                } else if (!decoded && frames % 90 == 0) {
                                                     Log.i(TAG, "analyzed $frames frames; no QR decoded yet")
                                                 }
                                                 try {
                                                     analyze(proxy) { text ->
-                                                        if (text != lastDecoded) {
+                                                        if (dedup.accepted(text)) {
                                                             Log.i(TAG, "the scan decoded a QR")
-                                                            lastDecoded = text
-                                                            mainExecutor.execute { onCode(text) }
+                                                            decoded = true
+                                                            mainExecutor.execute { dedup.settle(text, onCode(text)) }
                                                         }
                                                     }
                                                 } catch (error: Exception) {

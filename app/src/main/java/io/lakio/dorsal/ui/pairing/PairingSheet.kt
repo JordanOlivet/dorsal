@@ -37,23 +37,25 @@ fun PairingSheet(
     var link by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
 
-    fun submit(text: String) {
+    fun submit(text: String): Boolean {
         val trimmed = text.trim()
         if (trimmed.isEmpty()) {
             // The device run (R-1.6): an empty field read as "not a pairing offer", which says
             // nothing about what to do; the scan above is the other half of the sheet.
             error = "the link is empty; scan the QR above or paste the pairing link"
-            return
+            return false
         }
         val outcome = onPair(trimmed)
-        when (outcome) {
+        return when (outcome) {
             is PairOutcome.Paired -> {
                 Log.i(TAG, "the link paired; the sheet closes")
                 onPaired()
+                true
             }
             is PairOutcome.NotPaired -> {
                 Log.i(TAG, "the link did not pair: ${outcome.reason}")
                 error = outcome.reason
+                false
             }
         }
     }
