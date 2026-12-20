@@ -49,7 +49,8 @@ import org.junit.jupiter.api.Test
 // DORSAL_SPIKE=1, because CI has no Orca. It pairs a test device with the Orca of this machine,
 // runs the handshake and the listing calls, records the exchanges with the credentials scrubbed,
 // exchanges the ticket, registers a device key, reconnects with it, and revokes the pairing — the
-// cleanup the user asked for runs in a finally block.
+// cleanup the user asked for runs in a finally block. The file also carries the R-2.5 probe, the
+// read-only recording of the git.status and git.diff shapes (docs/journal/2026-12-20-R-2.5.md).
 class LiveSpikeTest {
 
     @Serializable
@@ -255,6 +256,102 @@ class LiveSpikeTest {
         }
     }
 
+    // The R-2.5 probe (docs/PROTOCOL.md section 8's first line): the live shapes of git.status and
+    // git.diff, recorded for the integration fixtures. Read-only — it lists the worktrees, reads
+    // each one's status with line stats, and reads the diff of the first entry of each distinct
+    // status and area, with the exact params the adjusted parser sends: the bare worktree id, the
+    // staging area as staged, and oldPath on a staged rename. The pairing is revoked in the
+    // finally, as the other probes' are.
+    @Test
+    fun `record the live shapes of git status and git diff`() {
+        assumeTrue(
+            System.getenv("DORSAL_SPIKE") == "1",
+            "the live spike needs DORSAL_SPIKE=1 and a running Orca"
+        )
+
+        val offer = json.decodeFromString<OfferEnvelope>(runOrca("pair", "--mobile", "--json"))
+        val deviceId = offer.result.deviceId
+        log("git probe: pairing offer for device $deviceId")
+        try {
+            val code = decodePairCode(offer.result.pairingUrl)
+            secrets.add(code.deviceToken)
+            log("git probe: pairedDeviceId ${code.pairedDeviceId} at ${code.endpoint}")
+            val session = openSession(code) { transcriptHash ->
+                authWithDeviceToken(transcriptHash, code.deviceToken)
+            }
+            call(session, "status.get", JsonObject(emptyMap()))
+            val worktrees = call(session, "worktree.list", JsonObject(emptyMap()))
+            val ids = worktrees.jsonObject["worktrees"]?.jsonArray
+                ?.mapNotNull { it.jsonObject["id"]?.jsonPrimitive?.content }
+                ?: emptyList()
+            log("git probe: ${ids.size} worktrees to read")
+            val seen = mutableSetOf<String>()
+            var diffs = 0
+            for (id in ids) {
+                if (diffs >= MAX_DIFFS) break
+                val status = callTolerant(
+                    session,
+                    "git.status",
+                    JsonObject(mapOf(
+                        "worktree" to JsonPrimitive(id),
+                        "includeLineStats" to JsonPrimitive(true),
+                    ))
+                ) ?: continue
+                val entries = status["entries"] as? JsonArray ?: continue
+                log("git probe: git.status for $id carries ${entries.size} entries")
+                for (element in entries) {
+                    if (diffs >= MAX_DIFFS) break
+                    val entry = element as? JsonObject ?: continue
+                    val path = entry["path"]?.jsonPrimitive?.content ?: continue
+                    val statusValue = entry["status"]?.jsonPrimitive?.content ?: "?"
+                    val area = entry["area"]?.jsonPrimitive?.content
+                    if (!seen.add("$statusValue/$area")) continue
+                    val staged = area == "staged"
+                    val params = buildMap {
+                        put("worktree", JsonPrimitive(id))
+                        put("filePath", JsonPrimitive(path))
+                        put("staged", JsonPrimitive(staged))
+                        if (staged) {
+                            entry["oldPath"]?.jsonPrimitive?.content
+                                ?.let { put("oldPath", JsonPrimitive(it)) }
+                        }
+                    }
+                    callTolerant(session, "git.diff", JsonObject(params))
+                    diffs += 1
+                }
+            }
+            session.close()
+            log("git probe: $diffs diffs read over the worktrees")
+        } finally {
+            runOrca("pair", "revoke", deviceId)
+            log("git probe: pairing revoked for device $deviceId")
+        }
+        writeRecordings()
+    }
+
+    // A call whose host error is evidence, not a probe failure: the raw answer is logged, the ok
+    // ones are recorded for the fixtures, and the result is returned — null on a refusal.
+    private fun callTolerant(session: SpikeSession, method: String, params: JsonObject): JsonObject? {
+        val id = session.correlator.nextRequestId()
+        val request = session.stream.seal(
+            encodeRequest(id, method, params).toByteArray(),
+            E2EEPayloadKind.TEXT
+        )
+        log("sending $method, sent=${session.webSocket.send(Base64.getEncoder().encodeToString(request))}")
+        val text = openSealedJson(session.stream, session.inbox)
+        val response = parseResponse(text) ?: fail("unparsable response to $method")
+        if (response.ok) {
+            recorded.add(RecordedExchange(method, scrub(params.toString()), scrub(text)))
+            log("$method ok: ${truncateForLog(text)}")
+            return response.result ?: JsonObject(emptyMap())
+        }
+        log("$method refused: ${response.error?.code} ${response.error?.message}: ${truncateForLog(text)}")
+        return null
+    }
+
+    private fun truncateForLog(text: String): String =
+        if (text.length <= LOG_LIMIT) text else "${text.take(LOG_LIMIT)}... (${text.length} chars)"
+
     // One connection: the hello and the ready in clear, the handshake validated against the pinned
     // host key, the session keys derived, and the first sealed frame the auth.
     private fun openSession(code: PairCode, auth: (ByteArray) -> String): SpikeSession {
@@ -436,6 +533,8 @@ class LiveSpikeTest {
     private companion object {
         const val FRAME_TIMEOUT_SECONDS = 15L
         const val PROBE_TIMEOUT_SECONDS = 12L
+        const val MAX_DIFFS = 4
+        const val LOG_LIMIT = 1_500
     }
 
     private object FailureMarker {
