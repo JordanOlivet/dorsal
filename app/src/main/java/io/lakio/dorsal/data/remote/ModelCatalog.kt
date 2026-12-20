@@ -3,7 +3,6 @@ package io.lakio.dorsal.data.remote
 import io.lakio.dorsal.domain.ModelOption
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.jsonObject
 
 // The `agentSession.modelCatalog` result union (docs/PROTOCOL.md section 7), read into the models
 // the launch offers. The settled branch — an origin of "probe" or "live-session" — maps its rows;
@@ -26,7 +25,7 @@ internal fun parseModelCatalog(result: JsonObject): List<ModelOption> {
 // What the host answered for a catalog that lists no model, for the log: the unavailable reason,
 // the origin, or the flags a provisional answer carries — a fallback never hides its failure.
 internal fun describeCatalog(result: JsonObject): String {
-    result["unavailable"]?.jsonObject?.string("reason")?.let { return "unavailable $it" }
+    (result["unavailable"] as? JsonObject)?.string("reason")?.let { return "unavailable $it" }
     val origin = result.string("origin") ?: return "no origin"
     val flags = buildList {
         if (result.boolean("listingInProgress") == true) add("listing in progress")

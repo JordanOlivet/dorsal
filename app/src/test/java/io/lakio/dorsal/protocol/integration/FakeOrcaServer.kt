@@ -49,6 +49,10 @@ class FakeOrcaServer(
     // updates. Hand-written shapes (the D.7 decision): the client re-reads the listings on any of
     // them, so the frames' contents carry no weight beyond their arrival.
     private val streams: Map<String, List<JsonObject>> = emptyMap(),
+    // The scripted answer sequences, by method: the nth call answers the nth result, the last
+    // repeating. A host whose answer moves under a repeat read — a listing that settles between
+    // the client's two reads — needs it; a plain recording answers the same result every call.
+    private val sequences: Map<String, List<JsonObject>> = emptyMap(),
     // The silent host of the timeout tests: it takes the websocket and never answers the hello, so
     // the client's handshake waits its timeout instead of meeting a ready frame.
     private val silentHello: Boolean = false
@@ -252,7 +256,13 @@ class FakeOrcaServer(
                 }
                 return
             }
-            val result = recorded[method]
+            val scripted = sequences[method]
+            val result = if (scripted != null) {
+                val call = requestCounts[method]?.get() ?: 1
+                scripted[(call - 1).coerceIn(0, scripted.lastIndex)]
+            } else {
+                recorded[method]
+            }
             if (method == "pairing.registerDeviceKey" && result != null) {
                 // Capture the key this request registers, under the fork the response names.
                 val forkId = result["deviceId"]?.jsonPrimitive?.content

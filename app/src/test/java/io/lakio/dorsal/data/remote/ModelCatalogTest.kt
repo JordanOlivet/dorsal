@@ -111,6 +111,12 @@ class ModelCatalogTest {
     }
 
     @Test
+    fun `describeCatalog reads an unavailable that is not an object as what it is`() {
+        assertEquals("origin unknown", describeCatalog(catalog("""{"origin":"unknown","unavailable":null}""")))
+        assertEquals("origin unknown", describeCatalog(catalog("""{"origin":"unknown","unavailable":"cliMissing"}""")))
+    }
+
+    @Test
     fun `the description of an empty catalog names what the host answered`() {
         assertEquals("origin unknown", describeCatalog(catalog("""{"origin":"unknown"}""")))
         assertEquals("unavailable cliMissing", describeCatalog(catalog("""{"unavailable":{"reason":"cliMissing"}}""")))
