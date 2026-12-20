@@ -12,6 +12,7 @@ import io.lakio.dorsal.domain.Agent
 import io.lakio.dorsal.domain.AgentKind
 import io.lakio.dorsal.domain.AgentState
 import io.lakio.dorsal.domain.InstalledAgent
+import io.lakio.dorsal.domain.ModelOption
 import io.lakio.dorsal.domain.LinkedPullRequest
 import io.lakio.dorsal.domain.Project
 import io.lakio.dorsal.domain.Worktree
@@ -114,6 +115,6 @@ class ProjectScreenTest {
         pinned = false,
         defaults = ProjectDefaults(),
         baseBranch = "main",
-        installed = listOf(InstalledAgent("claude", listOf("opus", "sonnet"))),
+        installed = listOf(InstalledAgent("claude", listOf(ModelOption("opus", "Opus"), ModelOption("sonnet", "Sonnet")))),
     )
 }

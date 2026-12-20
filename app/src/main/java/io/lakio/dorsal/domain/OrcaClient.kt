@@ -23,7 +23,10 @@ data class AgentLaunch(
 )
 
 /** An agent the instance can launch, with the models it offers (docs/SPEC.md, screen 8). */
-data class InstalledAgent(val type: String, val models: List<String>)
+data class InstalledAgent(val type: String, val models: List<ModelOption>)
+
+/** A model an installed agent offers: the id the launch sends as `sessionOptions.model`, the label the screens show. */
+data class ModelOption(val id: String, val label: String)
 
 /** The operations Dorsal needs of Orca, be it the demo or a paired host. */
 interface OrcaClient {

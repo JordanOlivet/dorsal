@@ -171,9 +171,9 @@ fun ProjectScreen(
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             models.forEach { model ->
                                 FilterChip(
-                                    selected = state.defaults.model == model,
-                                    onClick = { onSetDefaults(state.defaults.agentType.orEmpty(), model) },
-                                    label = { Text(text = model) },
+                                    selected = state.defaults.model == model.id,
+                                    onClick = { onSetDefaults(state.defaults.agentType.orEmpty(), model.id) },
+                                    label = { Text(text = model.label) },
                                 )
                             }
                         }
