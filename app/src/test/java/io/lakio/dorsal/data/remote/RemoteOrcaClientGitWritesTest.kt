@@ -12,6 +12,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -23,6 +24,9 @@ import org.robolectric.RobolectricTestRunner
 // through android.util.Log.
 @RunWith(RobolectricTestRunner::class)
 class RemoteOrcaClientGitWritesTest {
+
+    @get:Rule
+    val logs = RecordedLogsRule()
 
     @Test
     fun `the changes flow reads git status and git diff per file`() {

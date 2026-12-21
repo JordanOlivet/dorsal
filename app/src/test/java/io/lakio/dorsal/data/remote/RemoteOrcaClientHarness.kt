@@ -11,6 +11,10 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import org.junit.rules.TestRule
+import org.junit.runner.Description
+import org.junit.runners.model.Statement
+import org.robolectric.shadows.ShadowLog
 
 // The shared harness of the remote client's integration tests (ADR-007): the in-process fake Orca
 // server replays the sanitized recordings — the listings of 2026-12-19 and the git shapes the
@@ -53,4 +57,26 @@ internal fun harness(
         scope
     )
     return Triple(server, client, scope)
+}
+
+// The diagnosis of the flaky family (R-2.7): the route logs why its reader ended — "the frame
+// reader ended: <reason>" — through android.util.Log, which Robolectric records in the ShadowLog
+// and never prints, so a CI red run showed the lost exception alone. This rule dumps the logs
+// recorded during the test into the failure message, and the drop gets named: the websocket
+// closing, the websocket failing, or the exception that ended the reader.
+class RecordedLogsRule : TestRule {
+    override fun apply(base: Statement, description: Description): Statement =
+        object : Statement() {
+            override fun evaluate() {
+                ShadowLog.clear()
+                try {
+                    base.evaluate()
+                } catch (failure: Throwable) {
+                    val logs = ShadowLog.getLogs().joinToString("\n") { item ->
+                        "[${item.tag}] ${item.msg}" + item.throwable?.let { " — ${it.message}" }.orEmpty()
+                    }
+                    throw AssertionError("the test failed; the android logs recorded beside it:\n$logs", failure)
+                }
+            }
+        }
 }

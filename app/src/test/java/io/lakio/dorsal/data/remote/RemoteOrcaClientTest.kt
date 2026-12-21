@@ -51,6 +51,9 @@ class RemoteOrcaClientTest {
     @get:Rule
     val temp = TemporaryFolder()
 
+    @get:Rule
+    val logs = RecordedLogsRule()
+
     private val json = Json { ignoreUnknownKeys = true }
 
     private fun loadRecordings(): Map<String, JsonObject> {

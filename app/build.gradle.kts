@@ -1,3 +1,5 @@
+import org.gradle.api.tasks.testing.logging.TestExceptionFormat
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -27,7 +29,18 @@ android {
         unitTests {
             // Robolectric reads the merged resources and manifest of the app.
             isIncludeAndroidResources = true
-            all { it.useJUnitPlatform() }
+            all {
+                it.useJUnitPlatform()
+                // The R-2.7 diagnosis: Gradle 9 prints a failed test as a compact "class at line"
+                // summary by default — the form the CI red runs showed, with no message and no
+                // trace. The full format prints the stack trace and the causes, so the next red run
+                // shows where the exception is raised.
+                it.testLogging {
+                    exceptionFormat = TestExceptionFormat.FULL
+                    showCauses = true
+                    showExceptions = true
+                }
+            }
         }
     }
 
