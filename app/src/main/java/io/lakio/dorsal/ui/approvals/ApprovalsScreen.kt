@@ -122,7 +122,7 @@ private fun EntryCard(
             // character per line where the labels pass the width (R-2.6, the audit's item 7).
             entry.pendingApprovals.forEach { item ->
                 Text(text = item.approval.title, style = MaterialTheme.typography.bodyMedium)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     item.approval.options.forEach { option ->
                         FilledTonalButton(onClick = { onRespondApproval(entry.agent.sessionId, item.id, option.intent) }) {
                             Text(text = option.label)
@@ -132,7 +132,7 @@ private fun EntryCard(
             }
             entry.pendingQuestions.forEach { item ->
                 Text(text = item.question, style = MaterialTheme.typography.bodyMedium)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     item.options.forEach { option ->
                         FilledTonalButton(onClick = { onRespondQuestion(entry.agent.sessionId, item.id, option) }) {
                             Text(text = option)

@@ -90,6 +90,7 @@ fun ProjectScreen(
             FlowRow(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Button(onClick = onLaunch) { Text(text = "Launch agents") }
                 OutlinedButton(onClick = onInterruptAll, enabled = state.agents.any { it.state == AgentState.RUNNING }) {
@@ -165,7 +166,7 @@ fun ProjectScreen(
                 item("default-agent") {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(text = "Default agent", style = MaterialTheme.typography.labelLarge)
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             state.installed.forEach { installed ->
                                 FilterChip(
                                     selected = state.defaults.agentType == installed.type,
@@ -180,7 +181,7 @@ fun ProjectScreen(
                     val models = state.installed.firstOrNull { it.type == state.defaults.agentType }?.models.orEmpty()
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(text = "Default model", style = MaterialTheme.typography.labelLarge)
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             models.forEach { model ->
                                 FilterChip(
                                     selected = state.defaults.model == model.id,
