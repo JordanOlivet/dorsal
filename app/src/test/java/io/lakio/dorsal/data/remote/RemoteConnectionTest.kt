@@ -12,7 +12,10 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -231,6 +234,59 @@ class RemoteConnectionTest {
         }
     }
 
+    // The R-2.7 family's mechanism: the seal and the send of one frame were not a critical section,
+    // and concurrent callers could put a frame on the wire out of its counter order — the counter
+    // rides in the frame's nonce and header, so the host's open failed on it and the connection
+    // ended (the fake closes at its first decrypt failure), failing every call waiting. Many
+    // callers over many rounds make the window common; every call must be answered and the
+    // connection must stand through them.
+    @Test
+    fun `concurrent calls keep the wire order of the sealed counters`() {
+        val server = FakeOrcaServer(
+            generateX25519KeyPair(),
+            hostAnswers(emptyList()) + ("repo.list" to JsonObject(emptyMap())),
+        )
+        val url = server.start(connections = 1)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val vault = FakeCredentialVault().apply { putToken("instance-1", "a-token") }
+        val connection = RemoteConnection(
+            Instance("instance-1", "Desk", url, server.desktopPublicKeyB64, null, null),
+            vault,
+            scope,
+            onDeviceKeyRegistered = {},
+            handshakeTimeoutMs = 500,
+        )
+        val states = ConcurrentLinkedQueue<Connection>()
+        try {
+            connection.start({ states += it }, { })
+            runBlocking {
+                withTimeout(WAIT_MS) {
+                    while (states.none { it.state == ConnectionState.CONNECTED }) delay(POLL_MS)
+                }
+                repeat(ROUNDS) {
+                    coroutineScope {
+                        (1..CALLERS).map {
+                            async(Dispatchers.Default) { connection.call("repo.list") }
+                        }.awaitAll()
+                    }
+                }
+            }
+            assertEquals(
+                "every concurrent call must reach the host",
+                ROUNDS * CALLERS,
+                server.requestCount("repo.list"),
+            )
+            assertTrue(
+                "the connection must stand through the concurrent calls",
+                states.none { it.state == ConnectionState.RECONNECTING || it.state == ConnectionState.FAILED },
+            )
+        } finally {
+            connection.close()
+            scope.cancel()
+            server.stop()
+        }
+    }
+
     private fun instanceAt(endpoint: String) = Instance("conn-test", "Desk", endpoint, hostKeyB64, null, null)
 
     // The host's answers the connection needs to reach CONNECTED: the version and the capabilities
@@ -249,5 +305,11 @@ class RemoteConnectionTest {
     private companion object {
         const val WAIT_MS = 8_000L
         const val POLL_MS = 50L
+
+        // The concurrent callers and the rounds of the ordering test: enough of both that the
+        // seal-then-send window is crossed often while the bug stands, and the whole batch stays
+        // quick once it is closed.
+        const val CALLERS = 64
+        const val ROUNDS = 8
     }
 }

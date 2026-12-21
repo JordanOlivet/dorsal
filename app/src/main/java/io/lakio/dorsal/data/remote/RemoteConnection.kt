@@ -440,10 +440,18 @@ class RemoteConnection(
         send(session, id, subscription.method, subscription.params)
     }
 
+    // One frame on the wire: the seal and the send are one critical section, because the counter
+    // rides in the frame's nonce and header. Two callers sealing and then sending out of turn put
+    // a frame on the wire ahead of its counter, the host's open fails on it and ends the
+    // connection — the R-2.7 family met exactly this: the fold, the migration and the test's own
+    // call seal concurrently, the host closed at its decrypt failure, and every waiting call died
+    // on "the connection was lost while the call waited".
     private fun send(session: Session, id: String, method: String, params: JsonObject) {
-        val frame = session.stream.seal(encodeRequest(id, method, params).toByteArray(), E2EEPayloadKind.TEXT)
-        if (!session.webSocket.send(Base64.getEncoder().encodeToString(frame))) {
-            throw OrcaRemoteException("the websocket refused the $method frame")
+        synchronized(session.sendLock) {
+            val frame = session.stream.seal(encodeRequest(id, method, params).toByteArray(), E2EEPayloadKind.TEXT)
+            if (!session.webSocket.send(Base64.getEncoder().encodeToString(frame))) {
+                throw OrcaRemoteException("the websocket refused the $method frame")
+            }
         }
     }
 
@@ -475,6 +483,10 @@ class RemoteConnection(
         val frames: Channel<Any>,
     ) {
         val correlator = RpcCorrelator()
+
+        // The lock around the seal and the send of one frame — see send().
+        val sendLock = Any()
+
         lateinit var stream: E2EEStream
 
         // The transcript hash the device-key registration proves over (R-2.4): one per connection,
