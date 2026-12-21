@@ -5,8 +5,11 @@ import io.lakio.dorsal.data.FleetRepository
 import io.lakio.dorsal.domain.Agent
 import io.lakio.dorsal.domain.AgentKind
 import io.lakio.dorsal.domain.AgentState
+import io.lakio.dorsal.domain.ConversationEvent
 import io.lakio.dorsal.domain.FleetSnapshot
+import io.lakio.dorsal.domain.Message
 import io.lakio.dorsal.domain.Project
+import io.lakio.dorsal.domain.Role
 import io.lakio.dorsal.domain.Worktree
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -14,6 +17,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -80,6 +84,23 @@ class DrawerViewModelTest {
         val vm = start(fleetWithOneAgentUpdatedAt(localMorningOfTheNextDay))
 
         assertEquals(listOf(LocalDate.of(2026, 12, 19).toEpochDay()), vm.state.value.groups.single().days.map { it.epochDay })
+    }
+
+    @Test
+    fun `the days group on the conversation's last activity where the fleet holds one`() {
+        val client = FakeOrcaClient(sampleFleet())
+        client.conversationFlow = flowOf(
+            ConversationEvent.Snapshot(listOf(Message("i1", 3 * DAY_MS, Role.ASSISTANT, "newest"))),
+        )
+        val repository = FleetRepository(client, scope)
+        val vm = DrawerViewModel(repository)
+        job = scope.launch { vm.state.collect { } }
+        scope.launch { repository.conversation("a1").collect { } }
+
+        // a1's row says two days, its opened conversation showed three: the day is the activity's.
+        val groups = vm.state.value.groups
+        assertEquals(listOf(3L, 1L), groups.first().days.map { it.epochDay })
+        assertEquals(listOf("a1"), groups.first().days.first().agents.map { it.sessionId })
     }
 
     /** The view model over the fake fleet, with a collector keeping its state folded. */

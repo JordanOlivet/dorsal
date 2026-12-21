@@ -32,7 +32,7 @@ class DrawerScreenTest {
 
     @Test
     fun `the drawer opens on the conversations, grouped by project and day`() {
-        val groups = groupsOf(sampleFleet(), sampleFleet().agents)
+        val groups = groupsOf(sampleFleet(), sampleFleet().agents, emptyMap())
         setScreen(DrawerState(query = "", groups = groups))
 
         composeRule.onNodeWithContentDescription("Open the conversations").performClick()
@@ -45,7 +45,7 @@ class DrawerScreenTest {
 
     @Test
     fun `the drawer's search field does not take focus when the drawer opens`() {
-        setScreen(DrawerState(query = "", groups = groupsOf(sampleFleet(), sampleFleet().agents)))
+        setScreen(DrawerState(query = "", groups = groupsOf(sampleFleet(), sampleFleet().agents, emptyMap())))
 
         composeRule.onNodeWithContentDescription("Open the conversations").performClick()
 
