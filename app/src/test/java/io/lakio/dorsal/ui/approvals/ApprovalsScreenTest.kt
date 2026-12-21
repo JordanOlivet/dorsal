@@ -22,6 +22,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /** The approvals screen (docs/SPEC.md, screen 7): answered in place, quick replies for a terminal. */
 @RunWith(RobolectricTestRunner::class)
@@ -105,6 +106,52 @@ class ApprovalsScreenTest {
 
         composeRule.onNodeWithTag("approvalsReadError").assertIsDisplayed()
         composeRule.onNodeWithText("one • Work on t1").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h700dp")
+    fun `the approval options wrap instead of crushing the last one`() {
+        // The audit's item 7: one Row of FilledTonalButton per approval or question, long or
+        // several option labels crushing the same way as the chips did (R-2.6).
+        composeRule.setContent {
+            ApprovalsScreen(
+                state = ApprovalsState(
+                    entries = listOf(
+                        ApprovalEntry(
+                            agent = agent("c1", AgentKind.CHAT, AgentState.NEEDS_APPROVAL),
+                            project = project(),
+                            pending = listOf(
+                                ApprovalItem(
+                                    id = "ap1",
+                                    at = 0L,
+                                    approval = Approval(
+                                        agentSessionId = "c1",
+                                        kind = ApprovalKind.SHELL_COMMAND,
+                                        title = "Run the suite",
+                                        detail = "npm test",
+                                        options = listOf(
+                                            ApprovalOption("o1", "Allow once", ApprovalIntent.ALLOW_ONCE),
+                                            ApprovalOption("o2", "Always allow in this worktree", ApprovalIntent.ALLOW_ALWAYS),
+                                            ApprovalOption("o3", "Reject once", ApprovalIntent.REJECT_ONCE),
+                                            ApprovalOption("o4", "Reject always and clean up the changes", ApprovalIntent.REJECT_ALWAYS),
+                                        ),
+                                    ),
+                                    answeredWith = null,
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+                onRespondApproval = { _, _, _ -> },
+                onRespondQuestion = { _, _, _ -> },
+                onSend = { _, _ -> },
+                onOpenAgent = {},
+                onBack = {},
+            )
+        }
+
+        val last = composeRule.onNodeWithText("Reject always and clean up the changes").fetchSemanticsNode().boundsInRoot
+        assertTrue("the last option reads as one line, wider than tall", last.height < last.width)
     }
 
     private fun setScreen() {

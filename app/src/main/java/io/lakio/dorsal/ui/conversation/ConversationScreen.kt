@@ -3,6 +3,7 @@ package io.lakio.dorsal.ui.conversation
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -70,7 +71,15 @@ fun ConversationScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(text = state.agent?.title ?: "Conversation") },
+                // A long agent title reads on one line: without the cap it grew the bar
+                // (R-2.6, the audit's item 13).
+                title = {
+                    Text(
+                        text = state.agent?.title ?: "Conversation",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(imageVector = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
@@ -196,7 +205,9 @@ private fun ToolCallCard(toolCall: ToolCall) {
             )
             toolCall.output?.let { output ->
                 if (expanded) {
-                    Text(text = output, style = MaterialTheme.typography.bodySmall, maxLines = 6, overflow = TextOverflow.Ellipsis)
+                    // The whole output once the card stands open: the six-line cap left no way to
+                    // read the rest (R-2.6, the audit's item 12).
+                    Text(text = output, style = MaterialTheme.typography.bodySmall)
                 }
             }
         }
@@ -229,7 +240,9 @@ private fun ApprovalCard(
             }
             val answered = item.answeredWith
             if (answered == null) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                // The options wrap on a narrow screen: a plain Row crushes the last option where
+                // the labels pass the width (R-2.6, the audit's item 7).
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     item.approval.options.forEach { option ->
                         FilledTonalButton(onClick = { onRespondApproval(item.id, option.intent) }) {
                             Text(text = option.label)
@@ -254,7 +267,9 @@ private fun QuestionCard(
             Text(text = item.question, style = MaterialTheme.typography.titleSmall)
             val answered = item.answeredWith
             if (answered == null) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                // The options wrap on a narrow screen: a plain Row crushes the last option where
+                // the labels pass the width (R-2.6, the audit's item 7).
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     item.options.forEach { option ->
                         FilledTonalButton(onClick = { onRespondQuestion(item.id, option) }) {
                             Text(text = option)
