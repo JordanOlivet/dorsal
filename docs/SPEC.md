@@ -48,7 +48,7 @@ The mission listed seven agent statuses (pending, running, awaiting approval, aw
 8. **New agent** — the project (preselected from the context), the base branch, the agent type and model (from the instance's installed agents and their models), the surface (chat or terminal, defaulting to the instance's setting), the prompt; launch one agent, the same prompt on N agents in parallel in one project, or one agent per selected project.
 9. **Changes** — for a worktree: the list of changed files, the unified diff per file (additions and deletions coloured, line numbers, readable on a phone), and the actions Orca offers: discard, commit and push, merge the linked pull request.
 10. **Add project** — from a GitHub URL (Orca clones it on the host) or from a folder already on the host; rename, hide (Orca's "archive"). Removing a project is not offered: Orca does not open repo removal to mobile clients, and hiding covers the need from the phone.
-11. **Settings** — the instances, the source (demo or a paired instance), notifications (per project, the background connection), the theme (system, light, dark), about.
+11. **Settings** — the instances (pair, rename, endpoint edit, remove), the source (demo or a paired instance), notifications (per project, the background connection), the theme (system, light, dark), about.
 
 ## Behaviour
 
