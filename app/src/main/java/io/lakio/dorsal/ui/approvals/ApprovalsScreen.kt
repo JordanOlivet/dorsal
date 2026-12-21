@@ -3,6 +3,7 @@ package io.lakio.dorsal.ui.approvals
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -117,9 +118,11 @@ private fun EntryCard(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            // The options wrap on a narrow screen: a plain Row crushes the last option to one
+            // character per line where the labels pass the width (R-2.6, the audit's item 7).
             entry.pendingApprovals.forEach { item ->
                 Text(text = item.approval.title, style = MaterialTheme.typography.bodyMedium)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     item.approval.options.forEach { option ->
                         FilledTonalButton(onClick = { onRespondApproval(entry.agent.sessionId, item.id, option.intent) }) {
                             Text(text = option.label)
@@ -129,7 +132,7 @@ private fun EntryCard(
             }
             entry.pendingQuestions.forEach { item ->
                 Text(text = item.question, style = MaterialTheme.typography.bodyMedium)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     item.options.forEach { option ->
                         FilledTonalButton(onClick = { onRespondQuestion(entry.agent.sessionId, item.id, option) }) {
                             Text(text = option)
