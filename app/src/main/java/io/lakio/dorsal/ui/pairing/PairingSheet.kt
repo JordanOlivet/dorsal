@@ -6,7 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -65,9 +65,12 @@ fun PairingSheet(
         title = { Text(text = "Pair with Orca") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                // A bounded view: QrScan fills its box, and an unbounded one would eat the whole
-                // column and clip the link field and the error below it (R-1.6 device run).
-                Box(modifier = Modifier.fillMaxWidth().height(280.dp)) {
+                // The camera view takes what the dialog leaves beside the field and the error,
+                // capped at 280 dp: an unbounded one ate the whole column (R-1.6 device run), and
+                // a fixed 280 dp left no room for the rest — the title clipped and the field
+                // overlapped (R-2.6, the audit's item 3). The weight reserves the field's space
+                // first, so the error below stays inside the dialog whatever the screen gives.
+                Box(modifier = Modifier.fillMaxWidth().weight(1f).heightIn(max = 280.dp)) {
                     QrScan(onCode = ::submit, modifier = Modifier.fillMaxSize())
                 }
                 OutlinedTextField(
