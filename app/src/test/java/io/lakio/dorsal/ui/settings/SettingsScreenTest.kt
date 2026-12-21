@@ -34,6 +34,8 @@ class SettingsScreenTest {
     private val modes = mutableListOf<ThemeModeSetting>()
     private val sources = mutableListOf<String?>()
     private val renames = mutableListOf<Pair<String, String>>()
+    private val endpointEdits = mutableListOf<Pair<String, String>>()
+    private var endpointEditResult: String? = null
     private val removals = mutableListOf<String>()
     private val projectSwitches = mutableListOf<Pair<String, Boolean>>()
     private val backgroundSwitches = mutableListOf<Boolean>()
@@ -94,6 +96,36 @@ class SettingsScreenTest {
     }
 
     @Test
+    fun `the instance row edits its endpoint`() {
+        setScreen(AppSettings(activeSource = null), listOf(instance("dev-1")))
+
+        composeRule.onNodeWithTag("editEndpoint").performScrollTo().performClick()
+        // The field opens on the instance's endpoint: saving without typing sends it as it stands.
+        composeRule.onNodeWithText("Save").performScrollTo().performClick()
+
+        assertEquals(listOf("dev-1" to "ws://100.64.0.5:6768"), endpointEdits)
+        // The field closes on a saved edit: the action stands again.
+        composeRule.onNodeWithTag("editEndpoint").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `a refused endpoint shows its reason under the field`() {
+        endpointEditResult = "the endpoint is not a ws:// or wss:// address with a host"
+        setScreen(AppSettings(activeSource = null), listOf(instance("dev-1")))
+
+        composeRule.onNodeWithTag("editEndpoint").performScrollTo().performClick()
+        composeRule.onNodeWithTag("endpointField")
+            .performSemanticsAction(SemanticsActions.SetText) {
+                assertTrue(it(AnnotatedString("http://100.64.0.5:6768")))
+            }
+        composeRule.onNodeWithText("Save").performScrollTo().performClick()
+
+        composeRule.onNodeWithTag("endpointError").performScrollTo().assertIsDisplayed()
+        // The field stays open on a refusal: the edit is not lost.
+        composeRule.onNodeWithTag("endpointField").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
     fun `the background and project switches send their intents`() {
         setScreen(AppSettings(), emptyList(), listOf(project("p1", "northwind-api")))
 
@@ -141,6 +173,7 @@ class SettingsScreenTest {
                 onRequestNotifications = { grantedNotifications += 1 },
                 onAddInstance = { addedInstances += 1 },
                 onRenameInstance = { id, name -> renames += id to name },
+                onEditEndpoint = { id, endpoint -> endpointEdits += id to endpoint; endpointEditResult },
                 onRemoveInstance = { removals += it },
                 onOpenAddProject = { addedProjects += 1 },
                 onBack = {},
