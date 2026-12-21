@@ -153,14 +153,17 @@ class FleetRepositoryTest {
         val repository = FleetRepository(client, backgroundScope)
         client.fleet.value = fleetWith(AgentKind.CHAT, "a1")
         client.conversationFlow = flowOf(
+            // The Snapshot's order does not matter: the max of its items is the conversation's hour.
             ConversationEvent.Snapshot(
                 listOf(
-                    Message("i1", 1_000L, Role.ASSISTANT, "one"),
-                    Message("i2", 3_000L, Role.ASSISTANT, "two"),
+                    Message("i1", 3_000L, Role.ASSISTANT, "one"),
+                    Message("i2", 1_000L, Role.ASSISTANT, "two"),
                 ),
             ),
             // A streamed item arriving late never moves the conversation back.
             ConversationEvent.Item(Message("i3", 2_000L, Role.USER, "three")),
+            // A removal says nothing about the hour: the activity stands.
+            ConversationEvent.Removed("i3"),
         )
         runCurrent()
         backgroundScope.launch { repository.conversation("a1").collect { } }
