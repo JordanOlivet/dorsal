@@ -26,6 +26,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -173,14 +174,19 @@ fun SettingsScreen(
                     )
                 }
                 state.instances.forEach { instance ->
-                    InstanceRow(
-                        instance = instance,
-                        active = state.settings.activeSource == instance.id,
-                        onUse = { onSetSource(instance.id) },
-                        onRename = { name -> onRenameInstance(instance.id, name) },
-                        onEditEndpoint = { endpoint -> onEditEndpoint(instance.id, endpoint) },
-                        onRemove = { onRemoveInstance(instance.id) },
-                    )
+                    // The rows remember their field state: keyed on the instance id, a saved edit
+                    // moving the instance in the list (InstanceStore.upsert) carries the state with
+                    // it instead of leaving it on the slot the row moved out of.
+                    key(instance.id) {
+                        InstanceRow(
+                            instance = instance,
+                            active = state.settings.activeSource == instance.id,
+                            onUse = { onSetSource(instance.id) },
+                            onRename = { name -> onRenameInstance(instance.id, name) },
+                            onEditEndpoint = { endpoint -> onEditEndpoint(instance.id, endpoint) },
+                            onRemove = { onRemoveInstance(instance.id) },
+                        )
+                    }
                 }
             }
             Section(title = "Projects") {
@@ -265,6 +271,8 @@ private fun InstanceRow(
                 Button(onClick = {
                     val reason = onEditEndpoint(endpoint)
                     if (reason == null) {
+                        // The view model stores the trimmed address: the field shows what stands.
+                        endpoint = endpoint.trim()
                         editingEndpoint = false
                     } else {
                         endpointError = reason

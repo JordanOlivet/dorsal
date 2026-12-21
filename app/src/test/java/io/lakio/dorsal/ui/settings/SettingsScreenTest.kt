@@ -1,6 +1,9 @@
 package io.lakio.dorsal.ui.settings
 
 import android.app.NotificationManager
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -126,6 +129,43 @@ class SettingsScreenTest {
     }
 
     @Test
+    fun `the endpoint edit of one instance leaves the other row its own address`() {
+        setScreen(
+            AppSettings(activeSource = null),
+            listOf(instance("dev-1", "ws://100.64.0.5:6768"), instance("dev-2", "ws://100.64.0.9:6768")),
+        )
+
+        // A saved edit moves its instance to the end of the list, so the rows reorder under the
+        // remembered state: the row that opens second must still open on its own address.
+        composeRule.onAllNodesWithTag("editEndpoint")[0].performScrollTo().performClick()
+        composeRule.onNodeWithText("Save").performScrollTo().performClick()
+        composeRule.onAllNodesWithTag("editEndpoint")[0].performScrollTo().performClick()
+        composeRule.onNodeWithText("Save").performScrollTo().performClick()
+
+        assertEquals(
+            listOf("dev-1" to "ws://100.64.0.5:6768", "dev-2" to "ws://100.64.0.9:6768"),
+            endpointEdits,
+        )
+    }
+
+    @Test
+    fun `the cancelled endpoint edit restores the stored address`() {
+        setScreen(AppSettings(activeSource = null), listOf(instance("dev-1")))
+
+        composeRule.onNodeWithTag("editEndpoint").performScrollTo().performClick()
+        composeRule.onNodeWithTag("endpointField")
+            .performSemanticsAction(SemanticsActions.SetText) {
+                assertTrue(it(AnnotatedString("ws://100.64.0.9:6768")))
+            }
+        composeRule.onNodeWithText("Cancel").performScrollTo().performClick()
+
+        composeRule.onNodeWithTag("editEndpoint").performScrollTo().performClick()
+        composeRule.onNodeWithText("Save").performScrollTo().performClick()
+
+        assertEquals(listOf("dev-1" to "ws://100.64.0.5:6768"), endpointEdits)
+    }
+
+    @Test
     fun `the background and project switches send their intents`() {
         setScreen(AppSettings(), emptyList(), listOf(project("p1", "northwind-api")))
 
@@ -163,9 +203,13 @@ class SettingsScreenTest {
     }
 
     private fun setScreen(settings: AppSettings, instances: List<Instance>, projects: List<Project> = emptyList()) {
+        // The state is mutable so a callback can move the rows the way the store does: a saved edit
+        // goes to the end of the list (InstanceStore.upsert), and the rows must keep their own state
+        // through that reorder.
+        var current by mutableStateOf(SettingsScreenState(settings, instances, projects))
         composeRule.setContent {
             SettingsScreen(
-                state = SettingsScreenState(settings, instances, projects),
+                state = current,
                 onSetThemeMode = { modes += it },
                 onSetSource = { sources += it },
                 onSetProjectNotifications = { id, enabled -> projectSwitches += id to enabled },
@@ -173,7 +217,14 @@ class SettingsScreenTest {
                 onRequestNotifications = { grantedNotifications += 1 },
                 onAddInstance = { addedInstances += 1 },
                 onRenameInstance = { id, name -> renames += id to name },
-                onEditEndpoint = { id, endpoint -> endpointEdits += id to endpoint; endpointEditResult },
+                onEditEndpoint = { id, endpoint ->
+                    endpointEdits += id to endpoint
+                    if (endpointEditResult == null) {
+                        val edited = current.instances.single { it.id == id }.copy(endpoint = endpoint)
+                        current = current.copy(instances = current.instances.filterNot { it.id == id } + edited)
+                    }
+                    endpointEditResult
+                },
                 onRemoveInstance = { removals += it },
                 onOpenAddProject = { addedProjects += 1 },
                 onBack = {},
@@ -184,10 +235,10 @@ class SettingsScreenTest {
     private fun project(id: String, name: String) =
         Project(id, name, "owner/$name", "main", "#2E7D32", null, false, false)
 
-    private fun instance(id: String) = Instance(
+    private fun instance(id: String, endpoint: String = "ws://100.64.0.5:6768") = Instance(
         id = id,
         name = "Orca at 100.64.0.5",
-        endpoint = "ws://100.64.0.5:6768",
+        endpoint = endpoint,
         hostKey = "key",
         deviceId = null,
         lastSeen = null,
