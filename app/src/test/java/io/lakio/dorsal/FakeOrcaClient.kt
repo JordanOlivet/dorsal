@@ -29,7 +29,7 @@ class FakeOrcaClient(
     val connectionState = MutableStateFlow(Connection(ConnectionState.CONNECTED))
     override val connection: StateFlow<Connection> = connectionState
 
-    val conversationFlow = flowOf<ConversationEvent>(ConversationEvent.Snapshot(emptyList()))
+    var conversationFlow = flowOf<ConversationEvent>(ConversationEvent.Snapshot(emptyList()))
     override fun conversation(agentSessionId: String): Flow<ConversationEvent> = conversationFlow
 
     val changesFlow = flowOf<List<FileChange>>(emptyList())

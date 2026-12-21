@@ -31,7 +31,7 @@ data class DrawerState(
 /** One project's conversations in the drawer. */
 data class ProjectGroup(val project: Project, val days: List<DayGroup>)
 
-/** One day's conversations: the epoch day, in the device zone, the agents' updates fall on. */
+/** One day's conversations: the epoch day, in the device zone, the agents' last activity falls on. */
 data class DayGroup(val epochDay: Long, val agents: List<Agent>)
 
 /** The drawer's view model: the snapshot searched and grouped, nothing stored twice. */
@@ -43,11 +43,12 @@ class DrawerViewModel(private val fleet: FleetRepository) : ViewModel() {
         fleet.snapshot,
         fleet.connection,
         fleet.snapshotReceived,
+        fleet.lastActivity,
         query,
-    ) { snapshot, connection, received, current ->
+    ) { snapshot, connection, received, activity, current ->
         DrawerState(
             query = current,
-            groups = groupsOf(snapshot, snapshot.search(current)),
+            groups = groupsOf(snapshot, snapshot.search(current), activity),
             load = fleetLoad(received, connection),
         )
     }.stateIn(
@@ -76,8 +77,16 @@ class DrawerViewModel(private val fleet: FleetRepository) : ViewModel() {
     }
 }
 
-/** The conversations grouped by project in the snapshot's order, then by day, the newest first. */
-internal fun groupsOf(snapshot: FleetSnapshot, agents: List<Agent>): List<ProjectGroup> {
+/** The conversations grouped by project in the snapshot's order, then by day, the newest first.
+ * The day is the conversation's last activity where the repository holds one — the hour an opened
+ * conversation showed (R-2.9) — and the agent's own last change where it does not: a terminal
+ * transcript carries no hour of its own, and an agent whose conversation never opened has none to
+ * read. */
+internal fun groupsOf(
+    snapshot: FleetSnapshot,
+    agents: List<Agent>,
+    lastActivity: Map<String, Long>,
+): List<ProjectGroup> {
     val projectOf = snapshot.worktrees.associate { it.id to it.projectId }
     return snapshot.projects
         .filterNot { it.hidden }
@@ -86,7 +95,7 @@ internal fun groupsOf(snapshot: FleetSnapshot, agents: List<Agent>): List<Projec
             ProjectGroup(
                 project = project,
                 days = projectAgents
-                    .groupBy { it.updatedAt.epochDay() }
+                    .groupBy { (lastActivity[it.sessionId] ?: it.updatedAt).epochDay() }
                     .toList()
                     .sortedByDescending { (day, _) -> day }
                     .map { (day, dayAgents) -> DayGroup(day, dayAgents) },
