@@ -31,6 +31,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
@@ -103,7 +104,7 @@ fun ChangesScreen(
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 // The actions wrap on a narrow screen: a plain Row wraps the labels
                                 // inside the buttons, "Merge pull request" to three lines (R-2.6, the audit's item 5).
-                                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Button(onClick = {
                                         onDiscard()
                                         message = ""
@@ -157,6 +158,7 @@ fun ChangesScreen(
  * Both read monospaced, so the diff's columns line up (R-2.6, the audit's item 14). */
 @Composable
 private fun DiffRow(line: DiffLine, gutterDigits: Int) {
+    val fontScale = LocalConfiguration.current.fontScale
     val tint = when (line.kind) {
         DiffLine.Kind.ADDED -> themeTint(ADDED_LIGHT, ADDED_DARK)
         DiffLine.Kind.DELETED -> themeTint(DELETED_LIGHT, DELETED_DARK)
@@ -169,9 +171,11 @@ private fun DiffRow(line: DiffLine, gutterDigits: Int) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.End,
             maxLines = 1,
-            // Eight dp per digit clear the monospaced advance with room to spare, so no number clips.
+            // Eight dp per digit at font scale one clear the monospaced advance with room to
+            // spare; the scale keeps the room when a larger system font widens the advance
+            // (the review's finding).
             modifier = Modifier
-                .width((gutterDigits * 8 + 8).dp)
+                .width(((gutterDigits * 8 * fontScale) + 8).dp)
                 .padding(end = 8.dp),
         )
         Text(

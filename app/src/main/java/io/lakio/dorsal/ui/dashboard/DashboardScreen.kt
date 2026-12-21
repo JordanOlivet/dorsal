@@ -174,6 +174,7 @@ private fun CounterRow(counters: FleetCounters) {
     FlowRow(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Text(text = "${counters.running} running", style = MaterialTheme.typography.labelLarge)
         Text(text = "${counters.needsYou} needs you", style = MaterialTheme.typography.labelLarge)
@@ -189,6 +190,7 @@ private fun FilterRow(states: Set<AgentState>, onToggleStateGroup: (Set<AgentSta
     FlowRow(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         FilterChip(
             selected = states.containsAll(RUNNING_GROUP),

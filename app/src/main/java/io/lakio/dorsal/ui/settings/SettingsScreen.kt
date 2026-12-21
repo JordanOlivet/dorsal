@@ -94,7 +94,7 @@ fun SettingsScreen(
             Section(title = "Source") {
                 // The chips wrap with a second or third instance: a plain Row overflows where the
                 // instance names pass the width (R-2.6, the audit's item 8).
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     FilterChip(
                         selected = state.settings.activeSource == null,
                         onClick = { onSetSource(null) },

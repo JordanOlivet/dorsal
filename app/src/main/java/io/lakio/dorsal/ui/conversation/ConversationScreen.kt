@@ -242,7 +242,7 @@ private fun ApprovalCard(
             if (answered == null) {
                 // The options wrap on a narrow screen: a plain Row crushes the last option where
                 // the labels pass the width (R-2.6, the audit's item 7).
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     item.approval.options.forEach { option ->
                         FilledTonalButton(onClick = { onRespondApproval(item.id, option.intent) }) {
                             Text(text = option.label)
@@ -269,7 +269,7 @@ private fun QuestionCard(
             if (answered == null) {
                 // The options wrap on a narrow screen: a plain Row crushes the last option where
                 // the labels pass the width (R-2.6, the audit's item 7).
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     item.options.forEach { option ->
                         FilledTonalButton(onClick = { onRespondQuestion(item.id, option) }) {
                             Text(text = option)
