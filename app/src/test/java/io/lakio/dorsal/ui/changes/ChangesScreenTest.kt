@@ -69,6 +69,37 @@ class ChangesScreenTest {
     }
 
     @Test
+    fun `the diff's text column does not shift when the line numbers change digit count`() {
+        val change = FileChange(
+            worktreeId = "w1",
+            path = "src/A.kt",
+            oldPath = null,
+            status = ChangeStatus.MODIFIED,
+            additions = 4,
+            deletions = 0,
+            patch = "@@ -999,4 +999,4 @@\n nine\n ten\n eleven\n twelve",
+        )
+        composeRule.setContent {
+            ChangesScreen(
+                state = ChangesState(files = listOf(change), selected = change),
+                onSelect = {},
+                onDiscard = {},
+                onCommitAndPush = {},
+                onMerge = {},
+                onBack = {},
+            )
+        }
+
+        val threeDigits = composeRule.onNodeWithText("nine").fetchSemanticsNode().boundsInRoot
+        val fourDigits = composeRule.onNodeWithText("ten").fetchSemanticsNode().boundsInRoot
+        assertEquals(
+            "the text column starts at the same x whether its line number has three digits or four",
+            threeDigits.left,
+            fourDigits.left,
+        )
+    }
+
+    @Test
     fun `the loading state stands in before the fleet arrives`() {
         composeRule.setContent {
             ChangesScreen(
