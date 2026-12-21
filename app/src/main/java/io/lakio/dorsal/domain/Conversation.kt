@@ -7,7 +7,11 @@ package io.lakio.dorsal.domain
 sealed interface ConversationItem {
     val id: String
 
-    /** Epoch millis: the drawer groups conversations by date, the conversation shows the hour. */
+    /** Epoch millis of the item. The drawer groups conversations on the last activity the fleet
+     * holds for them — the hour an opened conversation showed, the agent's own clock where none is
+     * (R-2.9). The conversation screen shows no per-entry hour: a terminal item's `at` is the
+     * agent's last change standing in for the transcript's missing clock, and the screen says so
+     * once above the list (R-2.9). */
     val at: Long
 }
 
