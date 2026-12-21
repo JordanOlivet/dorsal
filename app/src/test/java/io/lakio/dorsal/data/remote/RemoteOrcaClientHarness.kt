@@ -11,6 +11,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import org.junit.internal.AssumptionViolatedException
 import org.junit.rules.TestRule
 import org.junit.runner.Description
 import org.junit.runners.model.Statement
@@ -63,7 +64,9 @@ internal fun harness(
 // reader ended: <reason>" — through android.util.Log, which Robolectric records in the ShadowLog
 // and never prints, so a CI red run showed the lost exception alone. This rule dumps the logs
 // recorded during the test into the failure message, and the drop gets named: the websocket
-// closing, the websocket failing, or the exception that ended the reader.
+// closing, the websocket failing, or the exception that ended the reader. The dump is a snapshot
+// at the catch: logs recorded after the test method throws — a teardown after it — are not in it.
+// It named the family's drop because the reader logged why it ended before it ended the calls.
 class RecordedLogsRule : TestRule {
     override fun apply(base: Statement, description: Description): Statement =
         object : Statement() {
@@ -72,6 +75,9 @@ class RecordedLogsRule : TestRule {
                 try {
                     base.evaluate()
                 } catch (failure: Throwable) {
+                    // An assumption's skip is not a failure: it stands as it is, and the logs of a
+                    // skipped test are no one's business.
+                    if (failure is AssumptionViolatedException) throw failure
                     val logs = ShadowLog.getLogs().joinToString("\n") { item ->
                         "[${item.tag}] ${item.msg}" + item.throwable?.let { " — ${it.message}" }.orEmpty()
                     }
