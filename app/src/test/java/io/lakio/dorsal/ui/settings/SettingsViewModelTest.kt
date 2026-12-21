@@ -22,6 +22,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Rule
@@ -117,6 +118,41 @@ class SettingsViewModelTest {
         val renamed = vm.state.value.instances.single()
         assertEquals("Home Orca", renamed.name)
         assertEquals("ws://100.64.0.5:6768", renamed.endpoint)
+    }
+
+    @Test
+    fun `editing the endpoint moves the instance trimmed and keeps its pinned key`() {
+        val vm = subscribe()
+        instances.upsert(instance("dev-1"))
+
+        val reason = vm.updateEndpoint("dev-1", "  wss://100.64.0.9:6768 ")
+
+        assertNull(reason)
+        val edited = vm.state.value.instances.single()
+        assertEquals("wss://100.64.0.9:6768", edited.endpoint)
+        assertEquals("key", edited.hostKey)
+        assertNull(edited.deviceId)
+    }
+
+    @Test
+    fun `an endpoint that will not parse is refused and the store stands`() {
+        val vm = subscribe()
+        instances.upsert(instance("dev-1"))
+
+        val reason = vm.updateEndpoint("dev-1", "http://100.64.0.9:6768")
+
+        assertNotNull(reason)
+        assertEquals("ws://100.64.0.5:6768", instances.instances.value.single().endpoint)
+    }
+
+    @Test
+    fun `editing a gone instance is refused with its reason`() {
+        val vm = subscribe()
+
+        val reason = vm.updateEndpoint("nope", "ws://100.64.0.9:6768")
+
+        assertNotNull(reason)
+        assertEquals(emptyList<String>(), instances.instances.value.map { it.id })
     }
 
     @Test
