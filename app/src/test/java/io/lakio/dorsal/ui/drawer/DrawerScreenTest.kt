@@ -1,6 +1,7 @@
 package io.lakio.dorsal.ui.drawer
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -40,6 +41,17 @@ class DrawerScreenTest {
         composeRule.onNodeWithText("Fix the parser").assertIsDisplayed()
         composeRule.onNodeWithText(LocalDate.ofEpochDay(2).toString()).assertIsDisplayed()
         composeRule.onNodeWithText(LocalDate.ofEpochDay(1).toString()).assertIsDisplayed()
+    }
+
+    @Test
+    fun `the drawer's search field does not take focus when the drawer opens`() {
+        setScreen(DrawerState(query = "", groups = groupsOf(sampleFleet(), sampleFleet().agents)))
+
+        composeRule.onNodeWithContentDescription("Open the conversations").performClick()
+
+        // The audit found the field taking focus at open, the keyboard covering half the list
+        // (R-2.6, the audit's item 4); the field takes focus on a tap, not on the drawer's opening.
+        composeRule.onNodeWithText("Search agents").assertIsNotFocused()
     }
 
     @Test

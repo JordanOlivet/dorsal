@@ -2,6 +2,7 @@ package io.lakio.dorsal.ui.drawer
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,7 +32,17 @@ import java.time.LocalDate
  */
 @Composable
 fun DrawerPanel(state: DrawerState, onQueryChange: (String) -> Unit, onOpenAgent: (String) -> Unit) {
-    Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
+    // The panel carries the drawer's surface: a bare Column reads the dashboard through its rows
+    // (R-2.6, the audit's item 4). It also takes the focus itself: the drawer's opening moves
+    // focus into the panel, and without a focusable root the search field takes it and the
+    // keyboard covers half the list (R-2.6, the audit's item 4) — the field takes focus on a tap.
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .focusable()
+            .padding(16.dp),
+    ) {
         OutlinedTextField(
             value = state.query,
             onValueChange = onQueryChange,
