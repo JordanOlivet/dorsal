@@ -2,6 +2,7 @@ package io.lakio.dorsal.ui.conversation
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -19,6 +20,7 @@ import io.lakio.dorsal.domain.ConversationItem
 import io.lakio.dorsal.domain.Message
 import io.lakio.dorsal.domain.Role
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -86,6 +88,31 @@ class ConversationScreenTest {
         composeRule.onNodeWithTag("conversationError").assertIsDisplayed()
     }
 
+    @Test
+    fun `the terminal transcript says its missing clock once above the list`() {
+        setScreen(
+            ConversationState(
+                items = listOf(Message("m1", 0L, Role.ASSISTANT, "Run the tests?")),
+                agent = agent(AgentKind.TERMINAL, AgentState.DONE, updatedAt = System.currentTimeMillis()),
+            )
+        )
+
+        composeRule.onNodeWithTag("transcriptNote").assertIsDisplayed()
+        composeRule.onNodeWithText(
+            "Read from the agent's files, which carry no timestamps. Last change just now."
+        ).assertIsDisplayed()
+    }
+
+    @Test
+    fun `the chat conversation shows no clock line`() {
+        setScreen(chatState())
+
+        assertTrue(
+            "the clock line belongs to a terminal transcript only",
+            composeRule.onAllNodesWithTag("transcriptNote").fetchSemanticsNodes().isEmpty(),
+        )
+    }
+
     private fun setScreen(
         state: ConversationState,
         onRespondApproval: (String, ApprovalIntent) -> Unit = { _, _ -> },
@@ -128,7 +155,7 @@ class ConversationScreenTest {
         agent = agent(AgentKind.TERMINAL, AgentState.NEEDS_REPLY),
     )
 
-    private fun agent(kind: AgentKind, state: AgentState) = Agent(
+    private fun agent(kind: AgentKind, state: AgentState, updatedAt: Long = 0L) = Agent(
         sessionId = "a1",
         worktreeId = "w1",
         kind = kind,
@@ -136,7 +163,7 @@ class ConversationScreenTest {
         model = null,
         title = "The work",
         state = state,
-        updatedAt = 0L,
+        updatedAt = updatedAt,
         lastMessage = null,
     )
 }

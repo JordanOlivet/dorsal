@@ -119,6 +119,17 @@ fun ConversationScreen(
             if (state.agent?.kind == AgentKind.TERMINAL && needsYou(state.agent)) {
                 QuickReplies(onPick = onSend)
             }
+            state.agent?.takeIf { it.kind == AgentKind.TERMINAL }?.let { agent ->
+                // The transcript's missing clock, said once above the list (R-2.9): the entries
+                // carry no hour of their own, and the agent's last change is the only one the host
+                // has. The line stays fixed: what a transcript cannot date does not scroll away.
+                Text(
+                    text = "Read from the agent's files, which carry no timestamps. Last change ${timeSince(agent.updatedAt)}.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).testTag("transcriptNote"),
+                )
+            }
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -312,5 +323,17 @@ private fun InputBar(
                 Icon(imageVector = Icons.Filled.Close, contentDescription = "Interrupt the agent")
             }
         }
+    }
+}
+
+/** "Time since the last change", at the composition's clock — the dashboard's wording, copied
+ * rather than shared: the rule of three does not factor at the second occurrence (R-2.9). */
+private fun timeSince(thenMs: Long, nowMs: Long = System.currentTimeMillis()): String {
+    val minutes = ((nowMs - thenMs) / 60_000L).coerceAtLeast(0L)
+    return when {
+        minutes < 1 -> "just now"
+        minutes < 60 -> "${minutes} m ago"
+        minutes < 1_440 -> "${minutes / 60} h ago"
+        else -> "${minutes / 1_440} d ago"
     }
 }
