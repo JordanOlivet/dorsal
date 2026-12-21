@@ -3,6 +3,7 @@ package io.lakio.dorsal.ui.project
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -31,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.lakio.dorsal.domain.AgentState
 import io.lakio.dorsal.ui.components.EmptyState
@@ -83,7 +85,9 @@ fun ProjectScreen(
                 EmptyState("This project is no longer in the fleet.")
                 return@Column
             }
-            Row(
+            // The group actions wrap on a narrow screen: a plain Row crushes the last button to one
+            // character per line where the content passes the width (R-2.6, the audit's item 1).
+            FlowRow(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -127,7 +131,15 @@ fun ProjectScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(text = worktree.branch, style = MaterialTheme.typography.bodyMedium)
+                            // The branch takes the weight and one line: a long name wraps against the
+                            // button and crushes it in a plain Row (R-2.6, the audit's item 10).
+                            Text(
+                                text = worktree.branch,
+                                style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
                             Button(onClick = { onOpenChanges(worktree.id) }) { Text(text = "Review changes") }
                         }
                     }
@@ -153,7 +165,7 @@ fun ProjectScreen(
                 item("default-agent") {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(text = "Default agent", style = MaterialTheme.typography.labelLarge)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             state.installed.forEach { installed ->
                                 FilterChip(
                                     selected = state.defaults.agentType == installed.type,
@@ -168,7 +180,7 @@ fun ProjectScreen(
                     val models = state.installed.firstOrNull { it.type == state.defaults.agentType }?.models.orEmpty()
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(text = "Default model", style = MaterialTheme.typography.labelLarge)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             models.forEach { model ->
                                 FilterChip(
                                     selected = state.defaults.model == model.id,

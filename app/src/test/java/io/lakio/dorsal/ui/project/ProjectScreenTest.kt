@@ -18,10 +18,12 @@ import io.lakio.dorsal.domain.Project
 import io.lakio.dorsal.domain.Worktree
 import io.lakio.dorsal.ui.components.FleetLoad
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /** The project detail screen: what it shows, and the group actions and settings it sends back. */
 @RunWith(RobolectricTestRunner::class)
@@ -72,6 +74,28 @@ class ProjectScreenTest {
         setScreen(sampleState().copy(project = null))
 
         composeRule.onNodeWithText("This project is no longer in the fleet.").assertIsDisplayed()
+    }
+
+    // The layout audit (2026-12-20) found the plain rows crushing their last chip to one character
+    // per line where the content passes the screen width. A crushed label stands taller than wide, a
+    // wrapped one wider than tall. The chip row reproduces the crush under Robolectric at a narrow
+    // phone width; the button rows do not — Robolectric's text metrics run narrower than the device's
+    // and the Material buttons carry a 48 dp minimum — so the device run verifies those, per the plan.
+
+    @Test
+    @Config(qualifiers = "w320dp-h700dp")
+    fun `the model chips wrap instead of crushing the last one`() {
+        val many = (1..12).map { ModelOption("m$it", "Model option $it") }
+        setScreen(
+            sampleState().copy(
+                installed = listOf(InstalledAgent("claude", many)),
+                defaults = ProjectDefaults(agentType = "claude"),
+            ),
+        )
+
+        composeRule.onNodeWithTag("projectList").performScrollToNode(hasText("Model option 12"))
+        val last = composeRule.onNodeWithText("Model option 12").fetchSemanticsNode().boundsInRoot
+        assertTrue("the last model chip reads as one line, wider than tall", last.height < last.width)
     }
 
     private fun setScreen(state: ProjectState = sampleState()) {
