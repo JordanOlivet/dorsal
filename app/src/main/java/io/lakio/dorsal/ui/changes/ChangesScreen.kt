@@ -4,11 +4,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -30,6 +32,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.lakio.dorsal.domain.DiffLine
 import io.lakio.dorsal.domain.parseDiff
@@ -97,7 +101,9 @@ fun ChangesScreen(
                     state.selected?.let { selected ->
                         item("actions") {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                // The actions wrap on a narrow screen: a plain Row wraps the labels
+                                // inside the buttons, "Merge pull request" to three lines (R-2.6, the audit's item 5).
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Button(onClick = {
                                         onDiscard()
                                         message = ""
@@ -122,7 +128,13 @@ fun ChangesScreen(
                         }
                         // The keys are positions, not content: two identical deleted lines carry the
                         // same null number and the same text, and a reused key crashes the list.
-                        parseDiff(selected.patch).forEachIndexed { hunkIndex, hunk ->
+                        val hunks = parseDiff(selected.patch)
+                        // The number gutter takes the patch's widest number: a column that grows with
+                        // the digit count shifts the text column under it (R-2.6, the audit's item 14).
+                        val gutterDigits = hunks.flatMap { hunk -> hunk.lines }
+                            .mapNotNull { it.newNumber }
+                            .maxOfOrNull { it.toString().length } ?: 1
+                        hunks.forEachIndexed { hunkIndex, hunk ->
                             item("hunk-$hunkIndex-${hunk.header}") {
                                 Text(
                                     text = hunk.header,
@@ -131,7 +143,7 @@ fun ChangesScreen(
                                 )
                             }
                             itemsIndexed(hunk.lines, key = { index, _ -> "hunk-$hunkIndex-$index" }) { _, line ->
-                                DiffRow(line)
+                                DiffRow(line, gutterDigits)
                             }
                         }
                     }
@@ -141,9 +153,10 @@ fun ChangesScreen(
     }
 }
 
-/** One diff line: its new-side number, then its text on a tint of its kind. */
+/** One diff line: its new-side number in a fixed gutter, then its text on a tint of its kind.
+ * Both read monospaced, so the diff's columns line up (R-2.6, the audit's item 14). */
 @Composable
-private fun DiffRow(line: DiffLine) {
+private fun DiffRow(line: DiffLine, gutterDigits: Int) {
     val tint = when (line.kind) {
         DiffLine.Kind.ADDED -> themeTint(ADDED_LIGHT, ADDED_DARK)
         DiffLine.Kind.DELETED -> themeTint(DELETED_LIGHT, DELETED_DARK)
@@ -152,13 +165,18 @@ private fun DiffRow(line: DiffLine) {
     Row(modifier = Modifier.fillMaxWidth()) {
         Text(
             text = line.newNumber?.toString() ?: "",
-            style = MaterialTheme.typography.labelSmall,
+            style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(end = 8.dp),
+            textAlign = TextAlign.End,
+            maxLines = 1,
+            // Eight dp per digit clear the monospaced advance with room to spare, so no number clips.
+            modifier = Modifier
+                .width((gutterDigits * 8 + 8).dp)
+                .padding(end = 8.dp),
         )
         Text(
             text = line.text,
-            style = MaterialTheme.typography.bodySmall,
+            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
             color = tint,
             modifier = Modifier
                 .fillMaxWidth()
