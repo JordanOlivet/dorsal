@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -43,7 +44,9 @@ fun LoadingState(modifier: Modifier = Modifier) {
     }
 }
 
-/** The empty state: the fleet holds nothing to show; the text names what is missing. */
+/** The empty state: the fleet holds nothing to show; the text names what is missing. The text
+ * keeps a horizontal padding: centred with none, a long reason touches the screen edges
+ * (R-2.6, the audit's item 15). */
 @Composable
 fun EmptyState(text: String, modifier: Modifier = Modifier) {
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -51,12 +54,13 @@ fun EmptyState(text: String, modifier: Modifier = Modifier) {
             text = text,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 24.dp),
         )
     }
 }
 
 /** The error state: the host failed and nothing loaded; the reason says why (docs/SPEC.md
- * "Streaming": the screens show the connection state). */
+ * "Streaming": the screens show the connection state). The reason keeps the same padding. */
 @Composable
 fun ErrorState(reason: String, modifier: Modifier = Modifier) {
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -64,6 +68,7 @@ fun ErrorState(reason: String, modifier: Modifier = Modifier) {
             text = reason,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.error,
+            modifier = Modifier.padding(horizontal = 24.dp),
         )
     }
 }
