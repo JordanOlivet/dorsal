@@ -13,6 +13,7 @@ import io.lakio.dorsal.data.SettingsStore
 import io.lakio.dorsal.data.ThemeModeSetting
 import io.lakio.dorsal.domain.Instance
 import io.lakio.dorsal.domain.Project
+import io.lakio.dorsal.domain.isValidEndpoint
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -84,6 +85,24 @@ class SettingsViewModel(
     fun renameInstance(id: String, name: String) {
         val instance = instances.instances.value.singleOrNull { it.id == id } ?: return
         instances.upsert(instance.copy(name = name))
+    }
+
+    /**
+     * The endpoint edit (R-2.10): the address must parse as a ws:// or wss:// URI with a host, or the
+     * reason comes back and the store stands untouched. The pinned host key stands with it — the
+     * address is a route to the same host, and one that reaches another machine fails the handshake
+     * (docs/PROTOCOL.md); the device id and the credential key on the instance and are untouched.
+     * The container rebuilds the connection on the new key `id@endpoint` (AppContainer.remoteFor).
+     */
+    fun updateEndpoint(id: String, endpoint: String): String? {
+        val instance = instances.instances.value.singleOrNull { it.id == id }
+            ?: return "the instance is gone; pair with it again"
+        val trimmed = endpoint.trim()
+        if (!isValidEndpoint(trimmed)) {
+            return "the endpoint is not a ws:// or wss:// address with a host"
+        }
+        instances.upsert(instance.copy(endpoint = trimmed))
+        return null
     }
 
     companion object {
