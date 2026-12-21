@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -65,12 +64,14 @@ fun PairingSheet(
         title = { Text(text = "Pair with Orca") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                // The camera view takes what the dialog leaves beside the field and the error,
-                // capped at 280 dp: an unbounded one ate the whole column (R-1.6 device run), and
-                // a fixed 280 dp left no room for the rest — the title clipped and the field
-                // overlapped (R-2.6, the audit's item 3). The weight reserves the field's space
-                // first, so the error below stays inside the dialog whatever the screen gives.
-                Box(modifier = Modifier.fillMaxWidth().weight(1f).heightIn(max = 280.dp)) {
+                // The camera view takes what the dialog leaves beside the field and the error:
+                // an unbounded one ate the whole column (R-1.6 device run), and a fixed height
+                // left no room for the rest — the title clipped and the field overlapped
+                // (R-2.6, the audit's item 3). The weight lets the preview absorb the slack, so
+                // the field, the error and the buttons keep their space whatever the screen gives;
+                // the device run of 2026-12-21 settled it against a fill = false cap, which left
+                // the preview surface overlapping the title and the field.
+                Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
                     QrScan(onCode = ::submit, modifier = Modifier.fillMaxSize())
                 }
                 OutlinedTextField(
