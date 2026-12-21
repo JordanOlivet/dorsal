@@ -2,12 +2,14 @@ package io.lakio.dorsal.ui.dashboard
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import io.lakio.dorsal.domain.Agent
 import io.lakio.dorsal.domain.AgentFilter
 import io.lakio.dorsal.domain.AgentKind
@@ -91,11 +93,41 @@ class DashboardScreenTest {
         assertEquals(listOf("one"), openedProjects)
 
         // Two sections are expanded, in the snapshot's order: the second chevron folds the second one.
-        composeRule.onAllNodesWithText("▾")[1].performClick()
+        composeRule.onAllNodes(hasContentDescription("Collapse the section"))[1].performClick()
 
         assertTrue(
             "the section did not collapse",
             composeRule.onAllNodesWithText("Work on a1").fetchSemanticsNodes().isEmpty(),
+        )
+    }
+
+    @Test
+    fun `the selector sheet scrolls to its last project`() {
+        // The audit's fleet of seventeen projects passed the sheet's height and clipped (R-2.6,
+        // the audit's item 9); a fleet of twenty stands in for it.
+        val fleet = FleetSnapshot(
+            projects = (1..20).map { Project("p$it", "project $it", null, "main", "#2E7D32", null, pinned = false, hidden = false) },
+            worktrees = emptyList(),
+            agents = emptyList(),
+        )
+        setScreen(stateOf(fleet))
+
+        composeRule.onNodeWithContentDescription("Choose the project").performClick()
+        composeRule.onNodeWithText("project 20").performScrollTo()
+        composeRule.onNodeWithText("project 20").assertIsDisplayed()
+    }
+
+    @Test
+    fun `the fold control meets the platform's touch target`() {
+        // The audit's chevron was a text glyph with 4 dp of padding, a touch target under the
+        // 48 dp minimum (R-2.6, the audit's item 11); it now reads against the top bar's IconButton.
+        setScreen(stateOf(sampleFleet()))
+
+        val fold = composeRule.onAllNodes(hasContentDescription("Collapse the section"))[0].fetchSemanticsNode().boundsInRoot
+        val platformTarget = composeRule.onNodeWithContentDescription("Open the conversations").fetchSemanticsNode().boundsInRoot
+        assertTrue(
+            "the fold control is at least the size the platform's IconButtons give",
+            fold.width >= platformTarget.width && fold.height >= platformTarget.height,
         )
     }
 

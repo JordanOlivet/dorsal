@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,6 +17,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -164,10 +167,11 @@ fun DashboardScreen(
     }
 }
 
-/** The four counters of the whole fleet, in the SPEC's order (docs/SPEC.md, screen 2). */
+/** The four counters of the whole fleet, in the SPEC's order (docs/SPEC.md, screen 2). The row
+ * wraps on a narrower phone than the audit's 411 dp (R-2.6, the audit's item 6). */
 @Composable
 private fun CounterRow(counters: FleetCounters) {
-    Row(
+    FlowRow(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -178,10 +182,11 @@ private fun CounterRow(counters: FleetCounters) {
     }
 }
 
-/** The state filters: one chip per counter, "needs you" carrying the two states that need a person. */
+/** The state filters: one chip per counter, "needs you" carrying the two states that need a person.
+ * The row wraps on a narrower phone than the audit's 411 dp (R-2.6, the audit's item 6). */
 @Composable
 private fun FilterRow(states: Set<AgentState>, onToggleStateGroup: (Set<AgentState>) -> Unit) {
-    Row(
+    FlowRow(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -223,13 +228,14 @@ private fun SectionHeader(
     ) {
         ProjectDot(project.color)
         Text(text = project.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-        Text(
-            text = if (expanded) "▾" else "▸",
-            style = MaterialTheme.typography.titleMedium,
-            modifier = Modifier
-                .padding(4.dp)
-                .clickable(onClick = onToggle),
-        )
+        // The fold control is the platform's IconButton: the audit's text glyph with 4 dp of
+        // padding was a touch target under the 48 dp minimum (R-2.6, the audit's item 11).
+        IconButton(onClick = onToggle) {
+            Icon(
+                imageVector = if (expanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+                contentDescription = if (expanded) "Collapse the section" else "Expand the section",
+            )
+        }
     }
 }
 
