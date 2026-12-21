@@ -91,8 +91,9 @@ class SettingsViewModel(
      * The endpoint edit (R-2.10): the address must parse as a ws:// or wss:// URI with a host, or the
      * reason comes back and the store stands untouched. The pinned host key stands with it — the
      * address is a route to the same host, and one that reaches another machine fails the handshake
-     * (docs/PROTOCOL.md); the device id and the credential key on the instance and are untouched.
-     * The container rebuilds the connection on the new key `id@endpoint` (AppContainer.remoteFor).
+     * (docs/PROTOCOL.md); the device id stays on the instance and the vault's credential keys on it,
+     * neither touched. The container rebuilds the connection on the new key `id@endpoint`
+     * (AppContainer.remoteFor).
      */
     fun updateEndpoint(id: String, endpoint: String): String? {
         val instance = instances.instances.value.singleOrNull { it.id == id }
