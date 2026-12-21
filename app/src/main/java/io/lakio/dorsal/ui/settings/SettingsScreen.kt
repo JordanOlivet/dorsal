@@ -52,6 +52,7 @@ fun SettingsScreen(
     onRequestNotifications: () -> Unit,
     onAddInstance: () -> Unit,
     onRenameInstance: (String, String) -> Unit,
+    onEditEndpoint: (String, String) -> String?,
     onRemoveInstance: (String) -> Unit,
     onOpenAddProject: () -> Unit,
     onBack: () -> Unit,
@@ -177,6 +178,7 @@ fun SettingsScreen(
                         active = state.settings.activeSource == instance.id,
                         onUse = { onSetSource(instance.id) },
                         onRename = { name -> onRenameInstance(instance.id, name) },
+                        onEditEndpoint = { endpoint -> onEditEndpoint(instance.id, endpoint) },
                         onRemove = { onRemoveInstance(instance.id) },
                     )
                 }
@@ -197,17 +199,21 @@ fun SettingsScreen(
     }
 }
 
-/** One saved instance: its name and endpoint, with the use, rename and remove actions. */
+/** One saved instance: its name and endpoint, with the use, rename, endpoint edit and remove actions. */
 @Composable
 private fun InstanceRow(
     instance: Instance,
     active: Boolean,
     onUse: () -> Unit,
     onRename: (String) -> Unit,
+    onEditEndpoint: (String) -> String?,
     onRemove: () -> Unit,
 ) {
     var renaming by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf(instance.name) }
+    var editingEndpoint by remember { mutableStateOf(false) }
+    var endpoint by remember { mutableStateOf(instance.endpoint) }
+    var endpointError by remember { mutableStateOf<String?>(null) }
     Column(
         modifier = Modifier.fillMaxWidth().testTag("instance-${instance.id}"),
         verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -237,6 +243,39 @@ private fun InstanceRow(
                     Text(text = "Cancel")
                 }
             }
+        } else if (editingEndpoint) {
+            // The pinned host key stands with the address (docs/PROTOCOL.md): the edit moves the
+            // route, never the key, and a refusal under the field is the view model's reason.
+            OutlinedTextField(
+                value = endpoint,
+                onValueChange = { endpoint = it; endpointError = null },
+                label = { Text(text = "Endpoint") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth().testTag("endpointField"),
+            )
+            endpointError?.let { reason ->
+                Text(
+                    text = reason,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.testTag("endpointError"),
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = {
+                    val reason = onEditEndpoint(endpoint)
+                    if (reason == null) {
+                        editingEndpoint = false
+                    } else {
+                        endpointError = reason
+                    }
+                }) {
+                    Text(text = "Save")
+                }
+                TextButton(onClick = { editingEndpoint = false; endpoint = instance.endpoint; endpointError = null }) {
+                    Text(text = "Cancel")
+                }
+            }
         } else {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (!active) {
@@ -246,6 +285,9 @@ private fun InstanceRow(
                 }
                 TextButton(onClick = { renaming = true }, modifier = Modifier.testTag("renameInstance")) {
                     Text(text = "Rename")
+                }
+                TextButton(onClick = { editingEndpoint = true }, modifier = Modifier.testTag("editEndpoint")) {
+                    Text(text = "Edit endpoint")
                 }
                 TextButton(onClick = onRemove, modifier = Modifier.testTag("removeInstance")) {
                     Text(text = "Remove")

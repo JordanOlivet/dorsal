@@ -246,6 +246,7 @@ fun DorsalApp(
                     },
                     onAddInstance = { showPairing = true },
                     onRenameInstance = settingsViewModel::renameInstance,
+                    onEditEndpoint = settingsViewModel::updateEndpoint,
                     onRemoveInstance = settingsViewModel::removeInstance,
                     onOpenAddProject = { navController.navigate(DorsalDestinations.ADD_PROJECT) },
                     onBack = { navController.popBackStack() },
