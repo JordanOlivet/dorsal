@@ -11,8 +11,10 @@ import io.lakio.dorsal.domain.ConversationEvent
 import io.lakio.dorsal.domain.FileChange
 import io.lakio.dorsal.domain.FleetSnapshot
 import io.lakio.dorsal.domain.InstalledAgent
+import io.lakio.dorsal.domain.Message
 import io.lakio.dorsal.domain.OrcaClient
 import io.lakio.dorsal.domain.Project
+import io.lakio.dorsal.domain.Role
 import io.lakio.dorsal.domain.Worktree
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -144,6 +146,84 @@ class FleetRepositoryTest {
         repository.send("a2", "hello")
         assertEquals("a2" to "hello", second.sent)
     }
+
+    @Test
+    fun `the repository tracks the last hour of an opened chat conversation`() = runTest {
+        val client = FakeOrcaClient()
+        val repository = FleetRepository(client, backgroundScope)
+        client.fleet.value = fleetWith(AgentKind.CHAT, "a1")
+        client.conversationFlow = flowOf(
+            ConversationEvent.Snapshot(
+                listOf(
+                    Message("i1", 1_000L, Role.ASSISTANT, "one"),
+                    Message("i2", 3_000L, Role.ASSISTANT, "two"),
+                ),
+            ),
+            // A streamed item arriving late never moves the conversation back.
+            ConversationEvent.Item(Message("i3", 2_000L, Role.USER, "three")),
+        )
+        runCurrent()
+        backgroundScope.launch { repository.conversation("a1").collect { } }
+        runCurrent()
+        assertEquals(3_000L, repository.lastActivity.value["a1"], "the latest hour the conversation showed")
+    }
+
+    @Test
+    fun `a terminal conversation tracks no activity`() = runTest {
+        val client = FakeOrcaClient()
+        val repository = FleetRepository(client, backgroundScope)
+        client.fleet.value = fleetWith(AgentKind.TERMINAL, "a1", updatedAt = 5_000L)
+        client.conversationFlow = flowOf(
+            ConversationEvent.Snapshot(listOf(Message("i1", 5_000L, Role.ASSISTANT, "one"))),
+        )
+        runCurrent()
+        backgroundScope.launch { repository.conversation("a1").collect { } }
+        runCurrent()
+        assertTrue(
+            repository.lastActivity.value.isEmpty(),
+            "a terminal item's hour is the agent's clock standing in, not conversation activity",
+        )
+    }
+
+    @Test
+    fun `an item with no hour tracks nothing`() = runTest {
+        val client = FakeOrcaClient()
+        val repository = FleetRepository(client, backgroundScope)
+        client.fleet.value = fleetWith(AgentKind.CHAT, "a1")
+        client.conversationFlow = flowOf(
+            ConversationEvent.Snapshot(listOf(Message("i1", 0L, Role.ASSISTANT, "one"))),
+        )
+        runCurrent()
+        backgroundScope.launch { repository.conversation("a1").collect { } }
+        runCurrent()
+        assertTrue(repository.lastActivity.value.isEmpty(), "a journal item with no observedAt reads 0, not an hour")
+    }
+
+    @Test
+    fun `the switch of the source clears the tracked activity`() = runTest {
+        val first = FakeOrcaClient()
+        val second = FakeOrcaClient()
+        first.fleet.value = fleetWith(AgentKind.CHAT, "a1")
+        first.conversationFlow = flowOf(
+            ConversationEvent.Snapshot(listOf(Message("i1", 1_000L, Role.ASSISTANT, "one"))),
+        )
+        val source = MutableStateFlow<OrcaClient>(first)
+        val repository = FleetRepository(source, backgroundScope)
+        runCurrent()
+        backgroundScope.launch { repository.conversation("a1").collect { } }
+        runCurrent()
+        assertEquals(1_000L, repository.lastActivity.value["a1"])
+
+        source.value = second
+        runCurrent()
+        assertTrue(repository.lastActivity.value.isEmpty(), "the old source's activity is not the new fleet's")
+    }
+
+    private fun fleetWith(kind: AgentKind, sessionId: String, updatedAt: Long = 0L) = FleetSnapshot(
+        projects = listOf(Project("p1", "Demo", null, "main", "#737373", null, false, false)),
+        worktrees = listOf(Worktree("w1", "p1", "main", "/repos/demo", null)),
+        agents = listOf(Agent(sessionId, "w1", kind, "claude", null, "Agent", AgentState.RUNNING, updatedAt, null)),
+    )
 
     private fun fleetOf(projectId: String, name: String) = FleetSnapshot(
         projects = listOf(Project(projectId, name, null, "main", "#737373", null, false, false)),

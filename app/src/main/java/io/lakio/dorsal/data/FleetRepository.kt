@@ -1,5 +1,6 @@
 package io.lakio.dorsal.data
 
+import io.lakio.dorsal.domain.AgentKind
 import io.lakio.dorsal.domain.AgentLaunch
 import io.lakio.dorsal.domain.ApprovalIntent
 import io.lakio.dorsal.domain.Connection
@@ -20,6 +21,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 
 /**
  * Folds the client's snapshot into a [StateFlow] so a screen arriving late sees the fleet at once
@@ -41,6 +43,11 @@ class FleetRepository(
 
     private val received = MutableStateFlow(false)
 
+    // The last conversation activity per agent, epoch millis, fed by the conversations that open
+    // (R-2.9). The drawer groups on it where it holds an agent, on the agent's clock where it does
+    // not: the fleet snapshot never carries the journal's hour, only an opened conversation shows it.
+    private val activity = MutableStateFlow<Map<String, Long>>(emptyMap())
+
     /** True from the client's first emission on: before it, the screens show the loading state.
      * A source switch un-marks it — the new client has not spoken, and the screens owe the loading
      * state again (R-1.6 review). */
@@ -52,6 +59,9 @@ class FleetRepository(
     val taggedSnapshot: StateFlow<Pair<OrcaClient, FleetSnapshot>> = client
         .flatMapLatest { folded ->
             received.value = false
+            // The old source's activity is not the new fleet's: the hours an opened conversation
+            // showed belong to the client that showed them (R-2.9).
+            activity.value = emptyMap()
             folded.snapshot.map { folded to it }
         }
         .onEach { received.value = true }
@@ -69,6 +79,11 @@ class FleetRepository(
             initialValue = FleetSnapshot(emptyList(), emptyList(), emptyList()),
         )
 
+    /** The last conversation activity per agent the drawer can read: the latest hour an opened
+     * conversation showed, epoch millis. An agent the fleet never opened is absent, and the drawer
+     * groups it on the agent's own clock (R-2.9). */
+    val lastActivity: StateFlow<Map<String, Long>> = activity.asStateFlow()
+
     val installedAgents: Flow<List<InstalledAgent>> = client.flatMapLatest { it.installedAgents }
 
     val connection: StateFlow<Connection> = client
@@ -83,6 +98,26 @@ class FleetRepository(
     // and starts the new one's, so a screen left open never hangs on a dead host.
     fun conversation(agentSessionId: String): Flow<ConversationEvent> =
         current.flatMapLatest { it.conversation(agentSessionId) }
+            .onEach { event -> trackActivity(agentSessionId, event) }
+
+    /** Records the hour an opened conversation showed, for the drawer's grouping (R-2.9). Chat
+     * agents only: a terminal item's hour is the agent's own last change standing in for the
+     * transcript's missing clock, and tracking it would pin the drawer to the read's age. An hour
+     * of 0 is a journal item with no `observedAt` (JournalParsing), not activity. The latest hour
+     * wins: a streamed item arriving late never moves the conversation back. */
+    private fun trackActivity(agentSessionId: String, event: ConversationEvent) {
+        val seen = when (event) {
+            is ConversationEvent.Snapshot -> event.items.maxOfOrNull { it.at }
+            is ConversationEvent.Item -> event.item.at
+            is ConversationEvent.Removed -> null
+        } ?: return
+        val kind = snapshot.value.agents.singleOrNull { it.sessionId == agentSessionId }?.kind
+        if (kind != AgentKind.CHAT || seen <= 0L) return
+        activity.update { tracked ->
+            val known = tracked[agentSessionId]
+            if (known == null || known < seen) tracked + (agentSessionId to seen) else tracked
+        }
+    }
 
     fun changes(worktreeId: String): Flow<List<FileChange>> =
         current.flatMapLatest { it.changes(worktreeId) }
