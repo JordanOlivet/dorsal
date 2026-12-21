@@ -4,6 +4,7 @@ import android.app.NotificationManager
 import android.os.Build
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -91,7 +92,9 @@ fun SettingsScreen(
                 }
             }
             Section(title = "Source") {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                // The chips wrap with a second or third instance: a plain Row overflows where the
+                // instance names pass the width (R-2.6, the audit's item 8).
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(
                         selected = state.settings.activeSource == null,
                         onClick = { onSetSource(null) },
