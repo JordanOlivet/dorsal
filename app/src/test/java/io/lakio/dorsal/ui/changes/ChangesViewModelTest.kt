@@ -123,6 +123,8 @@ class ChangesViewModelTest {
 
         override suspend fun restart(agentSessionId: String) = Unit
 
+        override suspend fun launchInWorktree(worktreeId: String, agentType: String, model: String?) = Unit
+
         override val installedAgents: Flow<List<io.lakio.dorsal.domain.InstalledAgent>> = flowOf(emptyList())
 
         override suspend fun cloneProject(url: String): String = error("unused by this test")

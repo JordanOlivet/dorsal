@@ -145,6 +145,8 @@ class ProjectViewModelTest {
 
         override suspend fun restart(agentSessionId: String) = Unit
 
+        override suspend fun launchInWorktree(worktreeId: String, agentType: String, model: String?) = Unit
+
         override suspend fun discardChanges(worktreeId: String) = Unit
 
         override suspend fun commitAndPush(worktreeId: String, message: String) = Unit

@@ -15,6 +15,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -231,6 +232,34 @@ class DemoOrcaClientTest {
 
         assertEquals(AgentState.RUNNING, client.snapshot.first().agents.single { it.sessionId == "q-a3" }.state)
         assertTrue((opened(client, "q-a3").last() as Message).text.isNotEmpty())
+    }
+
+    @Test
+    fun `relaunching in a worktree opens a new terminal agent there`() = runTest {
+        val client = client(this)
+
+        client.launchInWorktree("q-main", "claude", "claude-sonnet-5-5")
+        advanceUntilIdle()
+
+        val snapshot = client.snapshot.first()
+        // The demo opens a new agent in the worktree that already exists, as the host does (R-2.11):
+        // it brings no stopped one back, and it creates no worktree of its own.
+        assertEquals(9, snapshot.worktrees.size)
+        val relaunch = snapshot.agents.single { it.sessionId == "demo-a1" }
+        assertEquals("q-main", relaunch.worktreeId)
+        assertEquals(AgentKind.TERMINAL, relaunch.kind)
+        assertEquals("claude", relaunch.agentType)
+        assertEquals(AgentState.RUNNING, relaunch.state)
+    }
+
+    @Test
+    fun `relaunching in a worktree the demo does not hold is an error`() = runTest {
+        val client = client(this)
+
+        // A worktree the fleet does not hold is a caller's bug, as an unknown agent is: no silent agent.
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { client.launchInWorktree("no-such-worktree", "claude", null) }
+        }
     }
 
     @Test

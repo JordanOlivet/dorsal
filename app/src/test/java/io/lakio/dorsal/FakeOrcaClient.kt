@@ -54,6 +54,12 @@ class FakeOrcaClient(
 
     override suspend fun restart(agentSessionId: String) = Unit
 
+    /** The relaunches the tests drive (R-2.11): the worktree, the agent type and the model asked for. */
+    val relaunched = mutableListOf<Triple<String, String, String?>>()
+    override suspend fun launchInWorktree(worktreeId: String, agentType: String, model: String?) {
+        relaunched += Triple(worktreeId, agentType, model)
+    }
+
     override val installedAgents: Flow<List<InstalledAgent>> = flowOf(emptyList())
 
     override suspend fun discardChanges(worktreeId: String) = Unit

@@ -126,6 +126,8 @@ class AddProjectViewModelTest {
 
         override suspend fun restart(agentSessionId: String) = Unit
 
+        override suspend fun launchInWorktree(worktreeId: String, agentType: String, model: String?) = Unit
+
         override val installedAgents: Flow<List<InstalledAgent>> = flowOf(emptyList())
 
         override suspend fun discardChanges(worktreeId: String) = Unit

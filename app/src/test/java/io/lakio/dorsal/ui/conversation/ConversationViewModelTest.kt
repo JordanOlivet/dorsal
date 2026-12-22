@@ -166,6 +166,11 @@ class ConversationViewModelTest {
             restarted += agentSessionId
         }
 
+        val relaunched = mutableListOf<Triple<String, String, String?>>()
+        override suspend fun launchInWorktree(worktreeId: String, agentType: String, model: String?) {
+            relaunched += Triple(worktreeId, agentType, model)
+        }
+
         override suspend fun launch(spec: AgentLaunch): String = error("unused by this test")
 
         override val installedAgents: Flow<List<InstalledAgent>> = flowOf(emptyList())
