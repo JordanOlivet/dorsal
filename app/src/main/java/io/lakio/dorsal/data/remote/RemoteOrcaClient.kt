@@ -372,7 +372,6 @@ class RemoteOrcaClient(
         Log.i(TAG, "a new $agentType agent was opened in the worktree $worktreeId")
     }
 
-
     override suspend fun discardChanges(worktreeId: String) = writes.discardChanges(worktreeId)
 
     override suspend fun commitAndPush(worktreeId: String, message: String) = writes.commitAndPush(worktreeId, message)

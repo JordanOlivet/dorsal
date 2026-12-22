@@ -107,8 +107,9 @@ internal fun terminalRefusal(result: JsonObject): String? {
  * The launch params: the agent, the target it lands on, the surface the screen offered and the
  * prompt it carries. The surface is what the host opens — without it the launch runs on the host's
  * own default, so a terminal asked for from Dorsal would come up as a chat
- * (agent-launch-intent.ts). The target is the caller's: a launch creates a worktree, a restart
- * names the one that already exists, and a restart carries no prompt — it opens the agent.
+ * (agent-launch-intent.ts). The target is the caller's: a launch creates a worktree, the relaunch
+ * of a terminal agent whose terminal ended names the one that already exists (R-2.11), and the
+ * relaunch carries no prompt — it opens the agent.
  */
 internal fun launchParams(
     target: JsonObject,
@@ -131,7 +132,8 @@ internal fun launchParams(
     }
 )
 
-/** The launch target of a worktree that already exists: what a restart of a terminal agent names. */
+/** The launch target of a worktree that already exists: what the relaunch of a terminal agent
+ *  whose terminal ended names (R-2.11). */
 internal fun existingWorktreeTarget(worktreeId: String): JsonObject = JsonObject(
     mapOf("kind" to JsonPrimitive("existing"), "worktree" to JsonPrimitive(worktreeId))
 )

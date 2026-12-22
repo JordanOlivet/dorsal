@@ -410,6 +410,30 @@ class RemoteOrcaClientWritesTest {
     }
 
     @Test
+    fun `a relaunch without a model carries no session options`() {
+        val worktree = "dc688b3c-12eb-d367-779a-694df4136db9::C:/synthetic/720992b0"
+        val recordings = loadRecordings() + mapOf(
+            "terminal.list" to terminalPanes(),
+            "agent.launch" to launchStarted(),
+        )
+        val (server, client, scope) = harness(recordings)
+        try {
+            val (collected, folded) = scope.collectingFleet(client)
+            runBlocking {
+                withTimeout(TIMEOUT_MS) { folded.await() }
+                client.launchInWorktree(worktree, "claude", null)
+                val params = checkNotNull(server.lastParams("agent.launch"))
+                // The agent the fleet held carried no model: the launch runs on the host's default.
+                assertNull(params["sessionOptions"])
+            }
+            collected.cancel()
+        } finally {
+            scope.cancel()
+            server.stop()
+        }
+    }
+
+    @Test
     fun `a launch carries the surface the screen offered`() {
         val recordings = loadRecordings() + mapOf(
             "terminal.list" to terminalPanes(),
