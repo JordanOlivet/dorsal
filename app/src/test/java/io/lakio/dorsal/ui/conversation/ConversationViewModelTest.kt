@@ -17,6 +17,7 @@ import io.lakio.dorsal.domain.Project
 import io.lakio.dorsal.domain.Role
 import io.lakio.dorsal.domain.Worktree
 import io.lakio.dorsal.data.FleetRepository
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -109,7 +110,86 @@ class ConversationViewModelTest {
         assertEquals(listOf("a1"), client.restarted)
     }
 
-    private fun viewModel() = ConversationViewModel(FleetRepository(client, scope), "a1")
+    // The ended terminal's relaunch (R-2.11): the agent leaves the fleet the moment its terminal
+    // dies, and the relaunch carries what the agent held — the worktree, the CLI, the model.
+
+    @Test
+    fun `the ended terminal's relaunch target comes from the agent the fleet held`() {
+        val custom = terminalAliveClient()
+        val vm = subscribe(viewModel(custom))
+        // The agent leaves the fleet: its terminal died on its own (R-2.11).
+        custom.fleet.value = FleetSnapshot(emptyList(), emptyList(), emptyList())
+
+        val ended = vm.state.value.endedTerminal
+        assertEquals(EndedTerminal("w7", "claude", "opus"), ended)
+        assertEquals(null, vm.state.value.agent)
+    }
+
+    @Test
+    fun `the relaunch opens a new agent in the ended terminal's worktree`() {
+        val custom = terminalAliveClient()
+        val vm = subscribe(viewModel(custom))
+        custom.fleet.value = FleetSnapshot(emptyList(), emptyList(), emptyList())
+
+        vm.relaunch()
+
+        assertEquals(listOf(Triple("w7", "claude", "opus")), custom.relaunched)
+        assertEquals(Relaunch(), vm.state.value.relaunch)
+    }
+
+    @Test
+    fun `the relaunch failure stands on the state, in the host's words`() {
+        val custom = terminalAliveClient()
+        custom.relaunchFailure = "the host refused the launch"
+        val vm = subscribe(viewModel(custom))
+        custom.fleet.value = FleetSnapshot(emptyList(), emptyList(), emptyList())
+
+        vm.relaunch()
+
+        assertEquals("the host refused the launch", vm.state.value.relaunch.error)
+        assertEquals(false, vm.state.value.relaunch.running)
+    }
+
+    @Test
+    fun `a double tap opens one agent, not two`() {
+        val custom = terminalAliveClient()
+        val gate = CompletableDeferred<Unit>()
+        custom.relaunchGate = gate
+        val vm = subscribe(viewModel(custom))
+        custom.fleet.value = FleetSnapshot(emptyList(), emptyList(), emptyList())
+
+        vm.relaunch()
+        vm.relaunch()
+        gate.complete(Unit)
+
+        assertEquals(1, custom.relaunched.size)
+    }
+
+    @Test
+    fun `a chat agent that leaves the fleet shows no ended terminal`() {
+        val vm = subscribe(viewModel())
+
+        client.fleet.value = FleetSnapshot(emptyList(), emptyList(), emptyList())
+
+        assertEquals(null, vm.state.value.endedTerminal)
+    }
+
+    /** A client whose fleet holds the terminal agent the conversation opens on (R-2.11): the test
+     * takes the agent away once the view model has captured it. */
+    private fun terminalAliveClient(): ScriptedClient {
+        val custom = ScriptedClient()
+        custom.fleet.value = FleetSnapshot(
+            projects = listOf(Project("p1", "one", null, "main", "#2E7D32", null, false, false)),
+            worktrees = listOf(Worktree("w7", "p1", "main", "/repos/one", null)),
+            agents = listOf(
+                Agent("a1", "w7", AgentKind.TERMINAL, "claude", "opus", "The work", AgentState.RUNNING, 0L, null),
+            ),
+        )
+        return custom
+    }
+
+    private fun viewModel(client: OrcaClient = this.client) =
+        ConversationViewModel(FleetRepository(client, scope), "a1")
 
     /** The state stops folding when nothing collects it: keep a collector, as the screen does. */
     private fun subscribe(vm: ConversationViewModel): ConversationViewModel {
@@ -167,8 +247,12 @@ class ConversationViewModelTest {
         }
 
         val relaunched = mutableListOf<Triple<String, String, String?>>()
+        var relaunchFailure: String? = null
+        var relaunchGate: CompletableDeferred<Unit>? = null
         override suspend fun launchInWorktree(worktreeId: String, agentType: String, model: String?) {
             relaunched += Triple(worktreeId, agentType, model)
+            relaunchGate?.await()
+            relaunchFailure?.let { throw IllegalStateException(it) }
         }
 
         override suspend fun launch(spec: AgentLaunch): String = error("unused by this test")

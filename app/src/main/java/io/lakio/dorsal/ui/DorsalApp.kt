@@ -151,6 +151,7 @@ fun DorsalApp(
                     onSend = conversation::send,
                     onInterrupt = conversation::interrupt,
                     onRestart = conversation::restart,
+                    onRelaunch = conversation::relaunch,
                     onRespondApproval = { itemId, intent -> conversation.respondToApproval(itemId, intent) },
                     onRespondQuestion = { itemId, answer -> conversation.respondToQuestion(itemId, answer) },
                     onOpenChanges = { worktreeId -> navController.navigate(DorsalDestinations.changes(worktreeId)) },

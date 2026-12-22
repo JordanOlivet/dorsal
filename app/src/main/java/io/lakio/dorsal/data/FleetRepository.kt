@@ -136,6 +136,9 @@ class FleetRepository(
 
     suspend fun restart(agentSessionId: String) = current.value.restart(agentSessionId)
 
+    suspend fun launchInWorktree(worktreeId: String, agentType: String, model: String?) =
+        current.value.launchInWorktree(worktreeId, agentType, model)
+
     suspend fun setProjectBaseBranch(projectId: String, branch: String) = current.value.setProjectBaseBranch(projectId, branch)
 
     suspend fun discardChanges(worktreeId: String) = current.value.discardChanges(worktreeId)
