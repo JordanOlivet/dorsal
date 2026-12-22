@@ -219,8 +219,11 @@ class DemoOrcaClient(
             delay(LAUNCH_REPORT_MS)
             if (agent.interrupted) return@launch
             agent.reported = OrcaAgentState.WORKING
-            agent.lastMessage = "Starting in its worktree."
-            writeNow(agent, Writing(agent.nextItemId(), REPLY))
+            // As in launch: the report may not cancel a message under way.
+            if (agent.writer == null) {
+                agent.lastMessage = "Starting in its worktree."
+                writeNow(agent, Writing(agent.nextItemId(), REPLY))
+            }
             refresh()
         }
         // The demo answers no session id: the screens reach the new agent through the fleet.

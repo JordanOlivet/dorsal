@@ -174,6 +174,15 @@ class ConversationViewModelTest {
         assertEquals(null, vm.state.value.endedTerminal)
     }
 
+    @Test
+    fun `the relaunch without an ended terminal does nothing`() {
+        val vm = subscribe(viewModel())
+
+        vm.relaunch()
+
+        assertEquals(emptyList<Triple<String, String, String?>>(), client.relaunched)
+    }
+
     /** A client whose fleet holds the terminal agent the conversation opens on (R-2.11): the test
      * takes the agent away once the view model has captured it. */
     private fun terminalAliveClient(): ScriptedClient {

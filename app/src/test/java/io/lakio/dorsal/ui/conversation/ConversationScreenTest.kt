@@ -1,6 +1,7 @@
 package io.lakio.dorsal.ui.conversation
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -171,6 +172,14 @@ class ConversationScreenTest {
 
         composeRule.onNodeWithTag("relaunchError").assertIsDisplayed()
         composeRule.onNodeWithText("the host refused the launch").assertIsDisplayed()
+    }
+
+    @Test
+    fun `the relaunch button stands disabled while the call runs`() {
+        setScreen(endedState().copy(relaunch = Relaunch(running = true)))
+
+        composeRule.onNodeWithTag("relaunchButton").assertIsNotEnabled()
+        composeRule.onNodeWithText("Opening…").assertIsDisplayed()
     }
 
     private fun setScreen(
