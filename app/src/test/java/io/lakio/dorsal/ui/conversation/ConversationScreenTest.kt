@@ -2,6 +2,7 @@ package io.lakio.dorsal.ui.conversation
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -113,9 +114,69 @@ class ConversationScreenTest {
         )
     }
 
+    // The restart is the chat's (R-2.11): a stopped terminal agent offers none, and the conversation
+    // whose terminal ended says so and offers the relaunch instead.
+
+    @Test
+    fun `a stopped terminal agent offers no restart`() {
+        setScreen(ConversationState(items = emptyList(), agent = agent(AgentKind.TERMINAL, AgentState.STOPPED)))
+
+        assertTrue(
+            "the restart would open a second agent, not bring the stopped one back",
+            composeRule.onAllNodesWithContentDescription("Restart the agent").fetchSemanticsNodes().isEmpty(),
+        )
+    }
+
+    @Test
+    fun `a stopped chat agent still offers its restart`() {
+        setScreen(ConversationState(items = emptyList(), agent = agent(AgentKind.CHAT, AgentState.STOPPED)))
+
+        composeRule.onNodeWithContentDescription("Restart the agent").assertIsDisplayed()
+    }
+
+    @Test
+    fun `the ended terminal says the transcript is frozen and offers the relaunch`() {
+        setScreen(endedState())
+
+        composeRule.onNodeWithTag("terminalEndedNote").assertIsDisplayed()
+        composeRule.onNodeWithText("The agent's terminal has ended. The transcript below is frozen.").assertIsDisplayed()
+        composeRule.onNodeWithText("Open a new agent in this workspace").assertIsDisplayed()
+    }
+
+    @Test
+    fun `the relaunch button opens a new agent in the workspace`() {
+        val relaunched = mutableListOf<Int>()
+        setScreen(endedState(), onRelaunch = { relaunched += 1 })
+
+        composeRule.onNodeWithTag("relaunchButton").performClick()
+
+        assertEquals(listOf(1), relaunched)
+    }
+
+    @Test
+    fun `the ended terminal's conversation offers no input`() {
+        setScreen(endedState())
+
+        assertTrue(
+            "the field would send to a terminal that ended",
+            composeRule.onAllNodesWithTag("conversationInput").fetchSemanticsNodes().isEmpty(),
+        )
+    }
+
+    @Test
+    fun `the relaunch failure shows in the host's words`() {
+        setScreen(
+            endedState().copy(relaunch = Relaunch(error = "the host refused the launch"))
+        )
+
+        composeRule.onNodeWithTag("relaunchError").assertIsDisplayed()
+        composeRule.onNodeWithText("the host refused the launch").assertIsDisplayed()
+    }
+
     private fun setScreen(
         state: ConversationState,
         onRespondApproval: (String, ApprovalIntent) -> Unit = { _, _ -> },
+        onRelaunch: () -> Unit = {},
     ) {
         composeRule.setContent {
             ConversationScreen(
@@ -123,6 +184,7 @@ class ConversationScreenTest {
                 onSend = { sent += it },
                 onInterrupt = {},
                 onRestart = {},
+                onRelaunch = onRelaunch,
                 onRespondApproval = onRespondApproval,
                 onRespondQuestion = { _, _ -> },
                 onOpenChanges = {},
@@ -130,6 +192,13 @@ class ConversationScreenTest {
             )
         }
     }
+
+    /** The conversation of a terminal agent whose terminal ended and left the fleet (R-2.11). */
+    private fun endedState() = ConversationState(
+        items = listOf(Message("m1", 0L, Role.ASSISTANT, "Run the tests?")),
+        agent = null,
+        endedTerminal = EndedTerminal("w7", "claude", "opus"),
+    )
 
     private fun chatState() = ConversationState(
         items = listOf(

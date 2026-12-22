@@ -16,6 +16,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -49,8 +50,9 @@ import io.lakio.dorsal.ui.markdown.MarkdownText
 
 // The conversation screen (docs/SPEC.md, screen 6): the messages as Markdown with highlighted code
 // blocks, the tool calls in collapsible cards, the approvals and questions answerable in place, and
-// the input bar — send, interrupt, restart — under it. A terminal agent reads the same rendering,
-// with its quick replies above the field.
+// the input bar — send, interrupt — under it. A terminal agent reads the same rendering, with its
+// quick replies above the field. The restart is the chat's: a terminal agent whose terminal ended
+// is relaunched from the ended line above the transcript (R-2.11).
 
 /** The quick replies a terminal agent in a needs-you state offers (docs/SPEC.md, screen 6). */
 private val QUICK_REPLIES = listOf("Yes", "No", "Continue")
@@ -62,6 +64,7 @@ fun ConversationScreen(
     onSend: (String) -> Unit,
     onInterrupt: () -> Unit,
     onRestart: () -> Unit,
+    onRelaunch: () -> Unit,
     onRespondApproval: (String, io.lakio.dorsal.domain.ApprovalIntent) -> Unit,
     onRespondQuestion: (String, String) -> Unit,
     onOpenChanges: (String) -> Unit,
@@ -86,7 +89,11 @@ fun ConversationScreen(
                     }
                 },
                 actions = {
-                    if (state.agent?.state == AgentState.STOPPED) {
+                    // The restart is the chat's (R-2.11): the launch on an existing worktree opens
+                    // a second agent rather than bringing a stopped one back, so a terminal agent
+                    // offers no restart — its ended terminal is relaunched from the line below.
+                    val agent = state.agent
+                    if (agent?.state == AgentState.STOPPED && agent.kind != AgentKind.TERMINAL) {
                         IconButton(onClick = onRestart) {
                             Icon(imageVector = Icons.Filled.Refresh, contentDescription = "Restart the agent")
                         }
@@ -95,16 +102,20 @@ fun ConversationScreen(
             )
         },
         bottomBar = {
-            InputBar(
-                agent = state.agent,
-                draft = draft,
-                onDraftChange = { draft = it },
-                onSend = {
-                    onSend(draft)
-                    draft = ""
-                },
-                onInterrupt = onInterrupt,
-            )
+            // The ended terminal's conversation has nothing to send to: the field would fail the
+            // write, and the relaunch above is what the screen offers instead (R-2.11).
+            if (state.endedTerminal == null) {
+                InputBar(
+                    agent = state.agent,
+                    draft = draft,
+                    onDraftChange = { draft = it },
+                    onSend = {
+                        onSend(draft)
+                        draft = ""
+                    },
+                    onInterrupt = onInterrupt,
+                )
+            }
         },
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
@@ -115,6 +126,36 @@ fun ConversationScreen(
                     color = MaterialTheme.colorScheme.error,
                     modifier = Modifier.fillMaxWidth().padding(16.dp).testTag("conversationError"),
                 )
+            }
+            state.endedTerminal?.let { ended ->
+                // The terminal died on its own and the agent left the fleet: the transcript is
+                // frozen, and the screen says so and offers the relaunch (R-2.11).
+                Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                    Text(
+                        text = "The agent's terminal has ended. The transcript below is frozen.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag("terminalEndedNote"),
+                    )
+                    Button(
+                        onClick = onRelaunch,
+                        enabled = !state.relaunch.running,
+                        modifier = Modifier.padding(top = 8.dp).testTag("relaunchButton"),
+                    ) {
+                        Text(
+                            text = if (state.relaunch.running) "Opening…" else "Open a new agent in this workspace",
+                            modifier = Modifier.testTag("relaunchLabel"),
+                        )
+                    }
+                    state.relaunch.error?.let { error ->
+                        Text(
+                            text = error,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.padding(top = 4.dp).testTag("relaunchError"),
+                        )
+                    }
+                }
             }
             if (state.agent?.kind == AgentKind.TERMINAL && needsYou(state.agent)) {
                 QuickReplies(onPick = onSend)
