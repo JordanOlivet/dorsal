@@ -172,6 +172,8 @@ class ApprovalsViewModelTest {
 
         override suspend fun restart(agentSessionId: String) = Unit
 
+        override suspend fun launchInWorktree(worktreeId: String, agentType: String, model: String?) = Unit
+
         override suspend fun launch(spec: AgentLaunch): String = error("unused by this test")
 
         override val installedAgents: Flow<List<InstalledAgent>> = flowOf(emptyList())

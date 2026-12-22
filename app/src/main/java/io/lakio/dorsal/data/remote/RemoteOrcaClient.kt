@@ -344,20 +344,13 @@ class RemoteOrcaClient(
         throw OrcaRemoteException("the fleet never carried the agent of the worktree $worktreeId")
     }
 
-    // A stopped agent restarts: a chat continues its interrupted turn, a terminal launches again in
-    // its own worktree (docs/SPEC.md, screen 6) — `agent.launch` takes a target that names the
-    // workspace that already exists, and carries no prompt, since restarting opens the agent.
+    // A stopped chat agent restarts: it continues its interrupted turn (docs/SPEC.md, screen 6).
+    // A terminal agent does not restart — the R-2.8 probe proved that the launch on an existing
+    // worktree opens a second agent rather than bringing the stopped one back — so the screens do
+    // not offer it one (R-2.11); [launchInWorktree] is the relaunch, and it is the caller's to ask.
     // The phones gate the restart-continue on a capability, so the fallback answers when the first
     // method is not there (not verified, D.7).
     override suspend fun restart(agentSessionId: String) {
-        val agent = fleet.value?.agents?.singleOrNull { it.sessionId == agentSessionId }
-        if (agent?.kind == AgentKind.TERMINAL) {
-            host.call(
-                "agent.launch",
-                launchParams(existingWorktreeTarget(agent.worktreeId), agent.agentType, AgentKind.TERMINAL)
-            )
-            return
-        }
         val params = JsonObject(mapOf("sessionId" to JsonPrimitive(agentSessionId)))
         val continued = runCatching { host.call("agentSession.continueInterrupted", params) }
         if (continued.isFailure) {
@@ -365,6 +358,18 @@ class RemoteOrcaClient(
             Log.w(TAG, "continueInterrupted failed; the restart-continue stands in", continued.exceptionOrNull())
             host.call("agentSession.restartContinue", params)
         }
+    }
+
+    // The relaunch of a terminal agent whose terminal has ended (R-2.11): the launch on the worktree
+    // that already exists, the arm the R-2.8 probe proved — it opens a new agent in the workspace,
+    // it does not bring the stopped one back, and the screens say so. No prompt: the launch opens
+    // the agent. The success stands in the log, so a relaunch the host accepted is provable.
+    override suspend fun launchInWorktree(worktreeId: String, agentType: String, model: String?) {
+        host.call(
+            "agent.launch",
+            launchParams(existingWorktreeTarget(worktreeId), agentType, AgentKind.TERMINAL, model = model)
+        )
+        Log.i(TAG, "a new $agentType agent was opened in the worktree $worktreeId")
     }
 
 

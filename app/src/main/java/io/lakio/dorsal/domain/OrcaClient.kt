@@ -58,8 +58,14 @@ interface OrcaClient {
     /** Interrupts a running agent: a chat's cancel, or a terminal's interrupt signal. */
     suspend fun interrupt(agentSessionId: String)
 
-    /** Restarts a stopped agent: a chat continues interrupted, a terminal launches again in its worktree. */
+    /** Restarts a stopped agent: a chat continues its interrupted turn. A terminal agent does not
+     * restart — its stopped terminal stays stopped (R-2.11: the launch on an existing worktree opens
+     * a second agent rather than bringing the stopped one back); [launchInWorktree] opens a new one. */
     suspend fun restart(agentSessionId: String)
+
+    /** Opens a new agent in a worktree that already exists — the relaunch of a terminal agent whose
+     * terminal has ended (docs/SPEC.md, screen 6). The launch carries no prompt: it opens the agent. */
+    suspend fun launchInWorktree(worktreeId: String, agentType: String, model: String?)
 
     /** The agents the instance has installed, with the models each offers (docs/SPEC.md, screen 8). */
     val installedAgents: Flow<List<InstalledAgent>>

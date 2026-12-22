@@ -1,6 +1,7 @@
 package io.lakio.dorsal.data.demo
 
 import io.lakio.dorsal.domain.Agent
+import io.lakio.dorsal.domain.AgentKind
 import io.lakio.dorsal.domain.AgentLaunch
 import io.lakio.dorsal.domain.AgentStates
 import io.lakio.dorsal.domain.ApprovalIntent
@@ -189,6 +190,40 @@ class DemoOrcaClient(
         agent.updatedAt = clock()
         refresh()
         writeNow(agent, Writing(agent.nextItemId(), REPLY))
+    }
+
+    // The relaunch of a terminal agent whose terminal has ended (R-2.11): the demo opens a new agent
+    // in the worktree that already exists, as the host does — it does not bring a stopped one back.
+    override suspend fun launchInWorktree(worktreeId: String, agentType: String, model: String?) {
+        requireWorktree(worktreeId)
+        launches += 1
+        val sessionId = "demo-a$launches"
+        val agent = DemoAgent(
+            AgentScript(
+                sessionId = sessionId,
+                worktreeId = worktreeId,
+                kind = AgentKind.TERMINAL,
+                agentType = agentType,
+                model = model,
+                title = "Relaunch $launches",
+                reported = null,
+                minutesAgo = 0,
+                lastMessage = null,
+                items = emptyList(),
+            ),
+            clock,
+        )
+        agents[sessionId] = agent
+        refresh()
+        scope.launch {
+            delay(LAUNCH_REPORT_MS)
+            if (agent.interrupted) return@launch
+            agent.reported = OrcaAgentState.WORKING
+            agent.lastMessage = "Starting in its worktree."
+            writeNow(agent, Writing(agent.nextItemId(), REPLY))
+            refresh()
+        }
+        // The demo answers no session id: the screens reach the new agent through the fleet.
     }
 
     override val installedAgents: Flow<List<InstalledAgent>> = flowOf(

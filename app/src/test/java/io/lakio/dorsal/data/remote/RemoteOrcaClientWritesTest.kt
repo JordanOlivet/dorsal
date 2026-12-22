@@ -352,7 +352,34 @@ class RemoteOrcaClientWritesTest {
     }
 
     @Test
-    fun `a terminal restart launches again in the worktree it already has`() {
+    fun `a restart on a terminal session does not launch`() {
+        val recordings = loadRecordings() + mapOf(
+            "terminal.list" to terminalPanes(),
+            "agent.launch" to launchStarted(),
+            "agentSession.continueInterrupted" to json.parseToJsonElement("""{"ok":true}""").jsonObject,
+        )
+        val (server, client, scope) = harness(recordings)
+        try {
+            val (collected, folded) = scope.collectingFleet(client)
+            runBlocking {
+                withTimeout(TIMEOUT_MS) { folded.await() }
+                client.restart(TERMINAL)
+                // R-2.11: the restart of a terminal agent opened a second agent in the workspace
+                // rather than bringing the stopped one back (R-2.8, proven live), so the restart is
+                // the chat's — a terminal session falls through to the chat's path and nothing more.
+                assertNull(server.lastParams("agent.launch"))
+                assertNotNull(server.lastParams("agentSession.continueInterrupted"))
+            }
+            collected.cancel()
+        } finally {
+            scope.cancel()
+            server.stop()
+        }
+    }
+
+    @Test
+    fun `a relaunch in an existing worktree launches a new terminal agent there`() {
+        val worktree = "dc688b3c-12eb-d367-779a-694df4136db9::C:/synthetic/720992b0"
         val recordings = loadRecordings() + mapOf(
             "terminal.list" to terminalPanes(),
             "agent.launch" to launchStarted(),
@@ -362,20 +389,18 @@ class RemoteOrcaClientWritesTest {
             val (collected, folded) = scope.collectingFleet(client)
             runBlocking {
                 withTimeout(TIMEOUT_MS) { folded.await() }
-                client.restart(TERMINAL)
+                client.launchInWorktree(worktree, "claude", "opus")
                 val params = checkNotNull(server.lastParams("agent.launch"))
                 val target = checkNotNull(params["target"]).jsonObject
+                // R-2.11: the relaunch names the worktree that already exists — the arm the R-2.8
+                // probe proved, which opens a new agent in the workspace.
                 assertEquals("existing", target["kind"]?.jsonPrimitive?.content)
-                // The worktree the agent already has, from the recorded agent.list row — not merely
-                // one that is present.
-                assertEquals(
-                    "dc688b3c-12eb-d367-779a-694df4136db9::C:/synthetic/720992b0",
-                    target["worktree"]?.jsonPrimitive?.content,
-                )
+                assertEquals(worktree, target["worktree"]?.jsonPrimitive?.content)
+                assertEquals("claude", params["agent"]?.jsonPrimitive?.content)
                 assertEquals("terminal", params["surface"]?.jsonPrimitive?.content)
-                // A restart opens the agent: it carries no prompt.
+                // A relaunch opens the agent: it carries no prompt, and the model the agent had.
                 assertNull(params["prompt"])
-                assertNull(server.lastParams("agentSession.continueInterrupted"))
+                assertEquals("opus", params["sessionOptions"]?.jsonObject?.get("model")?.jsonPrimitive?.content)
             }
             collected.cancel()
         } finally {

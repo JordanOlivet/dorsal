@@ -275,6 +275,10 @@ class FleetRepositoryTest {
             error("unused by this test")
         }
 
+        override suspend fun launchInWorktree(worktreeId: String, agentType: String, model: String?) {
+            error("unused by this test")
+        }
+
         override val installedAgents: Flow<List<InstalledAgent>> = flowOf(emptyList())
 
         override suspend fun discardChanges(worktreeId: String) = Unit
