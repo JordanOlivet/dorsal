@@ -9,6 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -21,7 +22,6 @@ import androidx.navigation.compose.rememberNavController
 import io.lakio.dorsal.AppContainer
 import io.lakio.dorsal.FleetWatchService
 import io.lakio.dorsal.NotificationTap
-import io.lakio.dorsal.data.PairOutcome
 import io.lakio.dorsal.ui.addproject.AddProjectScreen
 import io.lakio.dorsal.ui.addproject.AddProjectViewModel
 import io.lakio.dorsal.ui.approvals.ApprovalsScreen
@@ -36,6 +36,7 @@ import io.lakio.dorsal.ui.dashboard.DashboardViewModel
 import io.lakio.dorsal.ui.navigation.DorsalDestinations
 import io.lakio.dorsal.ui.launch.LaunchScreen
 import io.lakio.dorsal.ui.launch.LaunchViewModel
+import io.lakio.dorsal.ui.pairing.PairingLinkDialog
 import io.lakio.dorsal.ui.pairing.PairingSheet
 import io.lakio.dorsal.ui.project.ProjectScreen
 import io.lakio.dorsal.ui.project.ProjectViewModel
@@ -47,7 +48,7 @@ import io.lakio.dorsal.ui.welcome.WelcomeScreen
 /**
  * The app's root composable: the navigation graph of docs/SPEC.md "Screens", started on the welcome
  * until the demo is accepted. The pairing sheet (E.10) rides above the graph — the welcome and the
- * settings both open it — and a pairing link that arrives from outside pairs on the spot.
+ * settings both open it — and a pairing link that arrives from outside asks before it pairs.
  */
 @Composable
 fun DorsalApp(
@@ -58,6 +59,7 @@ fun DorsalApp(
     onNotificationTapHandled: () -> Unit = {},
 ) {
     val settings by container.settings.settings.collectAsState()
+    val savedInstances by container.instances.instances.collectAsState()
     var showPairing by remember { mutableStateOf(false) }
     DorsalTheme(themeMode = settings.themeMode) {
         val navController = rememberNavController()
@@ -67,18 +69,23 @@ fun DorsalApp(
             DorsalDestinations.WELCOME
         }
 
-        // A pairing link handed over by an orca://pair VIEW intent (E.10): pair it and go to the
-        // fleet, or log why it will not pair — the sheet cannot show its error from here.
-        LaunchedEffect(deepLink) {
-            val link = deepLink ?: return@LaunchedEffect
-            when (val outcome = container.pairing.pair(link.toString())) {
-                is PairOutcome.Paired -> navController.navigate(DorsalDestinations.DASHBOARD) {
-                    popUpTo(DorsalDestinations.WELCOME) { inclusive = true }
-                    launchSingleTop = true
-                }
-                is PairOutcome.NotPaired -> Log.w(TAG, "the orca://pair link will not pair: ${outcome.reason}")
+        // Both ways into a pairing end here: the fleet of the instance that was just paired.
+        val openPairedFleet = {
+            showPairing = false
+            navController.navigate(DorsalDestinations.DASHBOARD) {
+                popUpTo(DorsalDestinations.WELCOME) { inclusive = true }
+                launchSingleTop = true
             }
-            onDeepLinkHandled()
+        }
+
+        // A pairing link handed over by an orca://pair VIEW intent (E.10). Any web page can open
+        // one, so it is only read here: the dialog below names its host and asks.
+        val linkedInstance = remember(deepLink) { deepLink?.let { container.pairing.preview(it.toString()) } }
+        LaunchedEffect(deepLink) {
+            if (deepLink != null && linkedInstance == null) {
+                Log.w(TAG, "the link handed over is not an Orca pairing offer; nothing is paired")
+                onDeepLinkHandled()
+            }
         }
 
         // A notification tap (R-1.6): open what it names — the agent's conversation or the project
@@ -260,14 +267,29 @@ fun DorsalApp(
                 onPair = container.pairing::pair,
                 onPaired = {
                     Log.i(TAG, "onPaired: the sheet closes and the dashboard opens")
-                    showPairing = false
-                    navController.navigate(DorsalDestinations.DASHBOARD) {
-                        popUpTo(DorsalDestinations.WELCOME) { inclusive = true }
-                        launchSingleTop = true
-                    }
+                    openPairedFleet()
                 },
                 onDismiss = { showPairing = false },
             )
+        }
+
+        if (deepLink != null && linkedInstance != null) {
+            // Each link gets a dialog of its own: nothing of an earlier link's answer carries over.
+            key(deepLink) {
+                PairingLinkDialog(
+                    instance = linkedInstance,
+                    replacedName = savedInstances.singleOrNull { it.id == linkedInstance.id }?.name,
+                    onPair = { container.pairing.pair(deepLink.toString()) },
+                    onPaired = {
+                        openPairedFleet()
+                        onDeepLinkHandled()
+                    },
+                    onDismiss = {
+                        Log.i(TAG, "the pairing link was declined; nothing is paired")
+                        onDeepLinkHandled()
+                    },
+                )
+            }
         }
     }
 }

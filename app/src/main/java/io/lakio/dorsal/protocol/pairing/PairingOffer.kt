@@ -1,5 +1,6 @@
 package io.lakio.dorsal.protocol.pairing
 
+import io.lakio.dorsal.domain.isValidEndpoint
 import io.lakio.dorsal.protocol.e2ee.canonicalBase64Bytes32
 import java.net.URI
 import java.util.Base64
@@ -44,7 +45,7 @@ fun parsePairingLink(link: String): PairCode? {
     val wire = runCatching { LENIENT_JSON.decodeFromString<PairCodeWire>(String(decoded, Charsets.UTF_8)) }
         .getOrNull() ?: return null
     if (wire.v != PAIRING_VERSION) return null
-    if (!wire.endpoint.startsWith("ws://") && !wire.endpoint.startsWith("wss://")) return null
+    if (!isValidEndpoint(wire.endpoint)) return null
     if (wire.deviceToken.isBlank()) return null
     if (canonicalBase64Bytes32(wire.publicKeyB64) == null) return null
     return PairCode(wire.endpoint, wire.deviceToken, wire.publicKeyB64, wire.pairedDeviceId)

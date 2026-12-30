@@ -1,6 +1,7 @@
 package io.lakio.dorsal.data
 
 import io.lakio.dorsal.domain.Instance
+import io.lakio.dorsal.protocol.pairing.PairCode
 import io.lakio.dorsal.protocol.pairing.parsePairingLink
 import java.net.URI
 
@@ -25,16 +26,12 @@ class Pairing(
     private val instances: InstanceStore,
     private val settings: SettingsStore,
 ) {
+    /** The instance [link] would pair, saved nowhere: what a confirmation shows. Null for no offer. */
+    fun preview(link: String): Instance? = parsePairingLink(link)?.let { instanceOf(it) }
+
     fun pair(link: String): PairOutcome {
         val code = parsePairingLink(link) ?: return PairOutcome.NotPaired("the link is not an Orca pairing offer")
-        val instance = Instance(
-            id = code.pairedDeviceId ?: code.endpoint,
-            name = nameOf(code.endpoint),
-            endpoint = code.endpoint,
-            hostKey = code.publicKeyB64,
-            deviceId = code.pairedDeviceId,
-            lastSeen = null,
-        )
+        val instance = instanceOf(code)
         // A token that will not seal leaves nothing behind: pairing on a vault that refused is a
         // paired instance that can never authenticate.
         if (!vault.putToken(instance.id, code.deviceToken)) {
@@ -45,9 +42,16 @@ class Pairing(
         return PairOutcome.Paired(instance)
     }
 
-    // The instance's name reads the endpoint's host: "Orca at 100.64.0.5".
-    private fun nameOf(endpoint: String): String {
-        val host = runCatching { URI(endpoint).host }.getOrNull() ?: endpoint
-        return "Orca at $host"
-    }
+    private fun instanceOf(code: PairCode) = Instance(
+        id = code.pairedDeviceId ?: code.endpoint,
+        name = nameOf(code.endpoint),
+        endpoint = code.endpoint,
+        hostKey = code.publicKeyB64,
+        deviceId = code.pairedDeviceId,
+        lastSeen = null,
+    )
+
+    // The instance's name reads the endpoint's host: "Orca at 100.64.0.5". The parser let no
+    // endpoint through without one.
+    private fun nameOf(endpoint: String): String = "Orca at ${URI(endpoint).host}"
 }

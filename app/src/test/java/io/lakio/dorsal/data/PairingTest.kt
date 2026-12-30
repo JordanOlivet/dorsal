@@ -77,6 +77,18 @@ class PairingTest {
     }
 
     @Test
+    fun `a preview names the instance and saves nothing`() {
+        val preview = pairing.preview(
+            link("""{"v":2,"endpoint":"ws://100.64.0.5:6768","deviceToken":"tok","publicKeyB64":"$hostKeyB64","pairedDeviceId":"dev-1"}""")
+        )
+        assertEquals("Orca at 100.64.0.5", preview?.name)
+        assertEquals("ws://100.64.0.5:6768", preview?.endpoint)
+        assertEquals(emptyList<String>(), instances.instances.value.map { it.id })
+        assertNull(settings.settings.value.activeSource)
+        assertNull(vault.token("dev-1"))
+    }
+
+    @Test
     fun `a vault that cannot seal leaves the pairing unpaired`() {
         vault.sealFails = true
         val outcome = pairing.pair(
