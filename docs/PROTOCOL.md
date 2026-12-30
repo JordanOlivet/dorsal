@@ -17,7 +17,7 @@ Dorsal does not define a protocol: it speaks Orca's own remote runtime protocol,
 - The user asks Orca for a mobile pairing offer: Settings → Mobile in Orca desktop, or `orca pair --mobile [--address <host>]` on the host. Orca shows a QR code and a link.
 - The link is `orca://pair?code=<base64url JSON>` (`mobile/src/pairing/pairing.ts`). The JSON, version 2 (`src/shared/remote-runtime/pairing/`):
   - `v`: 2;
-  - `endpoint`: the WebSocket URL to dial;
+  - `endpoint`: the WebSocket URL to dial; Dorsal refuses one with user info, without a readable host, with a non-ASCII character or longer than 300 characters (R-2.22);
   - `deviceToken`: the pairing credential;
   - `publicKeyB64`: the host's X25519 public key, pinned by the client;
   - optional `pairedDeviceId`, `scope`, `hostDescriptor`; `relay` (ignored by Dorsal).

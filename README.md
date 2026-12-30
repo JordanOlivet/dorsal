@@ -16,7 +16,7 @@ The screens above show the demo mode and its invented projects.
 - **Answers from the phone**: the approvals and questions of every project on one screen.
 - **Conversations**: Markdown, code, tool calls and diffs. A terminal agent shows its transcript and takes text; there is no terminal emulator.
 - **New agents**: one agent, the same prompt on several, or one agent per project.
-- **Changes**: read a worktree's diff, then commit and push it, squash-merge its pull request, or discard it. **Discard** drops every uncommitted change of the worktree, not only the file on screen, and asks for no confirmation.
+- **Changes**: read a worktree's diff, then commit and push it, squash-merge its pull request, or discard it. **Discard** drops every uncommitted change of the worktree, not only the file on screen, and asks you to confirm first.
 - **Notifications** grouped by project, with an optional background connection.
 - **Demo mode**: the whole app on a simulated fleet, with no Orca host.
 
@@ -45,7 +45,7 @@ To look around first, choose **Try the demo**: it needs no host.
 
 1. Put the phone on the same network as the Orca host, or on the same tailnet (Tailscale). Orca's hosted relay is not supported.
 2. In Orca, open **Settings → Mobile** to show the pairing QR code, or run `orca pair --mobile` on the host. Orca advertises its LAN address by default; for a tailnet, run `orca pair --mobile --address <the host's Tailscale address>`.
-3. In Dorsal, choose **Pair with Orca** and scan the code, or paste the `orca://pair` link.
+3. In Dorsal, choose **Pair with Orca** and scan the code, or paste the `orca://pair` link. A link opened from outside the app shows its host and asks before it pairs.
 
 A paired phone can instruct agents that run commands on your computer: treat the QR code and the link as passwords. [SECURITY.md](SECURITY.md) says what is encrypted, what is not, and how to revoke a phone.
 
