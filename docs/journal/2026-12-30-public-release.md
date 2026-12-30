@@ -35,7 +35,10 @@ Left, because they are code and this branch is documentation, and proposed to th
 
 - The README's build steps on a machine that has never built the project.
 
-## Left to do when the repository becomes public
+## Made public, 2026-12-30
 
-- Turn on private vulnerability reporting, which `SECURITY.md` relies on, and secret scanning with push protection.
-- Protect `main` with a ruleset, and require an approval before CI runs for outside contributors.
+At the user's word, once R-2.22 was merged and the repository renamed `dorsal`. gitleaks ran again over the history of `main`: the same 37 false positives. Then, each read back from GitHub's API:
+
+- Private vulnerability reporting, which `SECURITY.md` relies on, and secret scanning with push protection.
+- A ruleset on `main` that refuses a forced push and the deletion of the branch. It asks for no pull request, the user's choice, so small doc commits still go straight to it.
+- An approval before CI runs for every outside contributor.
