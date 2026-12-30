@@ -16,13 +16,16 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -105,10 +108,12 @@ fun ChangesScreen(
                                 // The actions wrap on a narrow screen: a plain Row wraps the labels
                                 // inside the buttons, "Merge pull request" to three lines (R-2.6, the audit's item 5).
                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Button(onClick = {
-                                        onDiscard()
-                                        message = ""
-                                    }) { Text(text = "Discard") }
+                                    DiscardButton(
+                                        onDiscard = {
+                                            onDiscard()
+                                            message = ""
+                                        },
+                                    )
                                     Button(
                                         onClick = { onCommitAndPush(message) },
                                         enabled = message.isNotBlank(),
@@ -151,6 +156,44 @@ fun ChangesScreen(
                 }
             }
         }
+    }
+}
+
+/** The discard and the question it asks first: the button sits over one file's diff, and what it
+ * drops is the whole worktree's uncommitted work, with no way back. */
+@Composable
+private fun DiscardButton(onDiscard: () -> Unit) {
+    var asking by remember { mutableStateOf(false) }
+    Button(onClick = { asking = true }) { Text(text = "Discard") }
+    if (asking) {
+        AlertDialog(
+            onDismissRequest = { asking = false },
+            title = { Text(text = "Discard all changes?") },
+            text = {
+                Text(
+                    text = "This drops every uncommitted change of this worktree, not only the file " +
+                        "on screen. It cannot be undone.",
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        asking = false
+                        onDiscard()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
+                    ),
+                    modifier = Modifier.testTag("discardConfirm"),
+                ) { Text(text = "Discard all") }
+            },
+            dismissButton = {
+                TextButton(onClick = { asking = false }, modifier = Modifier.testTag("discardCancel")) {
+                    Text(text = "Cancel")
+                }
+            },
+        )
     }
 }
 
