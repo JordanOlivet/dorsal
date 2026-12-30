@@ -37,6 +37,8 @@
   - [ ] R-2.23 The snapshot that outlives its instance: removing an instance deletes its credentials and leaves `snapshot-<id>.json` in the app's private storage, its project names and last messages with it (found at R-2.21's review, the user's word, 2026-12-30)
   - [ ] R-2.24 The refusal hidden by the cached fleet: `fleetLoad` drops the failure's reason once a snapshot is there, so a host that refuses the version or the device reads as "Disconnected" with no reason (found at R-2.21's review, the user's word, 2026-12-30)
   - [ ] R-2.25 The remote client's untested writes: no test reaches `git.discard`, `github.mergePR` or the answers to approvals and questions in the remote client (found at R-2.21's review, the user's word, 2026-12-30)
+  - [ ] R-2.26 The merge that does not ask: "Merge pull request" on the Changes screen squash-merges the worktree's linked pull request on one tap, beside a Discard that now asks — it should ask too, and name the pull request (found at R-2.22, the user's word, 2026-12-30)
+  - [ ] R-2.27 The notification tap that comes back: `MainActivity` reads the tap off its intent at each creation and the intent keeps it, so a rotation after a tap should open its conversation or its project again — read in the code, not reproduced; R-2.22 fixed the same fault for the pairing link with the saved state (found at R-2.22, the user's word, 2026-12-30)
 
 ## Dropped
 
