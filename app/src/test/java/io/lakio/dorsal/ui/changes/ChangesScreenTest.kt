@@ -2,6 +2,7 @@ package io.lakio.dorsal.ui.changes
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -37,10 +38,36 @@ class ChangesScreenTest {
 
         composeRule.onNodeWithTag("commitMessage").performTextInput("The review's fixes")
         composeRule.onNodeWithText("Commit and push").performClick()
-        composeRule.onNodeWithText("Discard").performClick()
 
         assertEquals(listOf("The review's fixes"), committed)
+    }
+
+    @Test
+    fun `Discard asks first and says it drops the whole worktree`() {
+        setScreen()
+
+        composeRule.onNodeWithText("Discard").performClick()
+
+        composeRule.onNodeWithText("every uncommitted change of this worktree", substring = true).assertIsDisplayed()
+        assertEquals(emptyList<String>(), discarded)
+
+        composeRule.onNodeWithTag("discardConfirm").performClick()
+
         assertEquals(listOf("w1"), discarded)
+        assertTrue(composeRule.onAllNodesWithTag("discardConfirm").fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
+    fun `a cancelled Discard drops nothing and keeps the commit message`() {
+        setScreen()
+
+        composeRule.onNodeWithTag("commitMessage").performTextInput("The review's fixes")
+        composeRule.onNodeWithText("Discard").performClick()
+        composeRule.onNodeWithTag("discardCancel").performClick()
+
+        assertEquals(emptyList<String>(), discarded)
+        assertTrue(composeRule.onAllNodesWithTag("discardConfirm").fetchSemanticsNodes().isEmpty())
+        composeRule.onNodeWithText("The review's fixes").assertIsDisplayed()
     }
 
     @Test
