@@ -16,13 +16,18 @@ The screens above show the demo mode and its invented projects.
 - **Answers from the phone**: the approvals and questions of every project on one screen.
 - **Conversations**: Markdown, code, tool calls and diffs. A terminal agent shows its transcript and takes text; there is no terminal emulator.
 - **New agents**: one agent, the same prompt on several, or one agent per project.
-- **Changes**: read a worktree's diff, then discard it, commit and push it, or merge its pull request.
+- **Changes**: read a worktree's diff, then commit and push it, squash-merge its pull request, or discard it. **Discard** drops every uncommitted change of the worktree, not only the file on screen, and asks for no confirmation.
 - **Notifications** grouped by project, with an optional background connection.
 - **Demo mode**: the whole app on a simulated fleet, with no Orca host.
 
 ## Status
 
-Dorsal is young: version 0.1.0, no release yet, so you build it yourself. It was tested against Orca 1.4.313 and 1.4.314. It speaks Orca's own remote protocol, which has no published specification and can change with any Orca release; a host with an unsupported protocol version is refused with a message.
+Dorsal is young: version 0.1.0, no release yet, so you build it yourself.
+
+- **Run against a live Orca** (1.4.313 and 1.4.314): the pairing, the dashboard, the terminal transcripts, and opening a new agent in an existing worktree.
+- **Never confirmed from the app on a live Orca**: sending a message, answering an approval or a question, and the actions on changes (discard, commit and push, merge). Sending, committing and pushing are tested against a simulated host; the others are not. Try them first on a project you can afford to lose.
+
+Dorsal speaks Orca's own remote protocol, which has no published specification and can change with any Orca release. A host with an unsupported protocol version is refused.
 
 Known gaps and planned work are in the [roadmap](docs/ROADMAP.md).
 
