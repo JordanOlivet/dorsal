@@ -32,6 +32,11 @@
   - [ ] R-2.18 The outgoing client's connection is not closed when the repository stops folding it: after an endpoint switch, `/proc/net/tcp6` still shows the old socket established beside the new one — the container caches clients by `id@endpoint` and nothing closes the replaced one; it could close the client it replaces (found at R-2.10's device run, 2026-12-21)
   - [ ] R-2.19 The error surfacing of the view models' writes: a write launched from a view model — `send`, `interrupt`, `restart` and the screens' intents alike — has no error surfacing; a failed write propagates an uncaught exception out of `viewModelScope.launch`, and R-2.11's conversation gives its relaunch a failure on the state while the rest stays silent (found at R-2.11, the user's word, 2026-12-22)
   - [ ] R-2.20 The chat agent that leaves the fleet: a chat agent leaving the fleet freezes its conversation the way a terminal agent's does — the transcript stands, no word says so — and R-2.11 settled only the terminal case; the conversation should say it, as R-2.11's does (found at R-2.11, the user's word, 2026-12-22)
+  - [x] R-2.21 The repository made ready to be public: the README, the MIT license file, the notices of the ported code, the security policy, the scan of the history (the user's word, 2026-12-30; pull request #18)
+  - [x] R-2.22 The two actions that did not ask: an `orca://pair` link opened from outside the app paired at once and switched the host, and Discard dropped the whole worktree's changes on one tap — both ask first (found at R-2.21's review, the user's word, 2026-12-30)
+  - [ ] R-2.23 The snapshot that outlives its instance: removing an instance deletes its credentials and leaves `snapshot-<id>.json` in the app's private storage, its project names and last messages with it (found at R-2.21's review, the user's word, 2026-12-30)
+  - [ ] R-2.24 The refusal hidden by the cached fleet: `fleetLoad` drops the failure's reason once a snapshot is there, so a host that refuses the version or the device reads as "Disconnected" with no reason (found at R-2.21's review, the user's word, 2026-12-30)
+  - [ ] R-2.25 The remote client's untested writes: no test reaches `git.discard`, `github.mergePR` or the answers to approvals and questions in the remote client (found at R-2.21's review, the user's word, 2026-12-30)
 
 ## Dropped
 
