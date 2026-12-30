@@ -8,6 +8,7 @@ Dorsal is under the MIT license (`LICENSE`). Parts of its source code are ported
 
 - `app/src/main/java/io/lakio/dorsal/protocol/`: the end-to-end encryption, the pairing offer and the RPC envelope, ported or reimplemented from Orca's TypeScript sources. `docs/PROTOCOL.md` cites the source of each part.
 - `app/src/main/java/io/lakio/dorsal/domain/Diff.kt`: the line diff behind `buildPatch`, ported from `mobile/src/source-control/review/diff-state/mobile-diff-lines.ts`.
+- `app/src/main/java/io/lakio/dorsal/data/remote/MutationEnvelope.kt`: the canonical JSON and the payload fingerprint, reimplemented from `src/shared/agent-session/lifecycle/operations/agent-session-mutation-envelope.ts`; the vectors of `MutationEnvelopeTest.kt` are computed from the same algorithm.
 - `app/src/test/java/io/lakio/dorsal/protocol/`: test fixtures and vectors taken from Orca's own tests, or generated with its code.
 
 ```
@@ -39,3 +40,9 @@ SOFTWARE.
 <https://github.com/dchest/tweetnacl-js>, public domain (Unlicense).
 
 - `app/src/main/java/io/lakio/dorsal/protocol/e2ee/Salsa20.kt`: the Salsa20 core and the secretbox, ported from it.
+
+## Gradle wrapper
+
+<https://github.com/gradle/gradle>, [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0).
+
+- `gradlew`, `gradlew.bat` and `gradle/wrapper/gradle-wrapper.jar`: the unmodified wrapper that downloads and starts Gradle.

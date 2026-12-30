@@ -12,8 +12,10 @@ A vulnerability in Orca itself goes to [its authors](https://github.com/stablyai
 
 - **The link to the host.** Everything exchanged with Orca after the handshake is end-to-end encrypted by Orca's own protocol, against the host key pinned at the pairing (`docs/PROTOCOL.md`, section 3). The WebSocket under it is plain `ws://` on a LAN or a tailnet, which is why the app allows cleartext traffic.
 - **The credentials.** The pairing token and the device key are encrypted with a key held in the Android Keystore.
-- **The cached data.** The last snapshot of each instance (projects, branches, agents, last messages) and its address are stored unencrypted in the app's private storage, excluded from Android's backups.
+- **The cached data.** The last snapshot of each instance (projects, branches, agents, last messages) and its address are stored unencrypted in the app's private storage, excluded from Android's backups. Removing an instance deletes its credentials but not its last snapshot: to erase that too, clear the app's data or uninstall it.
 
-A paired phone can send instructions to your agents, which run commands on your computer. If you lose the phone, revoke it in Orca: Settings → Mobile, or `orca pair revoke <id>`.
+A paired phone can send instructions to your agents, which run commands on your computer. If you lose the phone, revoke it in Orca: Settings → Mobile, or `orca pair revoke <id>`. The link you scanned keeps working until that revocation too.
+
+Pairing also changes the host: the first network pairing makes an Orca that listened only on its own machine listen on every network interface.
 
 The encryption is a Kotlin reimplementation of Orca's, tested against Orca's vectors and a live host. It has had no independent security audit.
