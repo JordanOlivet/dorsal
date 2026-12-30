@@ -42,3 +42,7 @@ At the user's word, once R-2.22 was merged and the repository renamed `dorsal`. 
 - Private vulnerability reporting, which `SECURITY.md` relies on, and secret scanning with push protection.
 - A ruleset on `main` that refuses a forced push and the deletion of the branch. It asks for no pull request, the user's choice, so small doc commits still go straight to it.
 - An approval before CI runs for every outside contributor.
+
+## Commits
+
+Pull request #18, merged by rebase on 2026-12-30: `b274f0c`, `21b4ee0`, `255732d`, `fb6b0b5`. Then straight to `main`: `480f235` (the new name), `29b8bb1` (made public).
