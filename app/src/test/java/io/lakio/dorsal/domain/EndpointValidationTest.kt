@@ -38,6 +38,11 @@ class EndpointValidationTest {
                 arguments("ws://host:abc", expected = false),
                 arguments("not an endpoint", expected = false),
                 arguments("", expected = false),
+                // A host in front of the real one, and an address no dialog can hold.
+                arguments("ws://100.64.0.5:6768@evil.example", expected = false),
+                arguments("ws://evil.example/" + "a".repeat(300), expected = false),
+                // Accents and direction marks can draw over the host or reorder it on screen.
+                arguments("ws://evil.example/a\u0301\u202E", expected = false),
             )
 
         private fun arguments(endpoint: String, expected: Boolean): Arguments =

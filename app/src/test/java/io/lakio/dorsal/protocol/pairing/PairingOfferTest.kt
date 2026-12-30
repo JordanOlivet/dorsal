@@ -71,6 +71,23 @@ class PairingOfferTest {
     }
 
     @Test
+    fun `an endpoint that can pass for another host is null`() {
+        val disguised = listOf(
+            "ws://192.168.1.5:6768@evil.example",
+            "ws://a@192.168.1.5@evil.example",
+            "ws://192.168.1.5:6768" + "\\n".repeat(40) + "@evil.example",
+            "ws://192.168.1.5 @evil.example",
+            "ws://evil.example/" + "a".repeat(3_000),
+        )
+        disguised.forEach { endpoint ->
+            assertNull(
+                parsePairingLink(link("""{"v":2,"endpoint":"$endpoint","deviceToken":"tok","publicKeyB64":"$hostKeyB64"}""")),
+                endpoint.take(60),
+            )
+        }
+    }
+
+    @Test
     fun `a device token that is blank is null`() {
         assertNull(parsePairingLink(link("""{"v":2,"endpoint":"ws://h:6768","deviceToken":"","publicKeyB64":"$hostKeyB64"}""")))
     }

@@ -10,14 +10,16 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.core.net.toUri
 import io.lakio.dorsal.data.ThemeModeSetting
 import io.lakio.dorsal.ui.DorsalApp
 
 class MainActivity : ComponentActivity() {
 
     // The pairing link an orca://pair VIEW intent carries (E.10). The activity is singleTask, so a
-    // link that arrives while the app runs comes through onNewIntent, which replaces the intent: a
-    // rotation re-reads it, and the composable clears the link once it has paired it.
+    // link that arrives while the app runs comes through onNewIntent, which replaces the intent. The
+    // saved state carries the link across a recreation: the intent still holds an answered one, and
+    // reading it again would ask again.
     private var deepLink by mutableStateOf<Uri?>(null)
 
     // Where a notification tap sends the app (R-1.6): the agent's conversation or its project. It
@@ -41,7 +43,11 @@ class MainActivity : ComponentActivity() {
         window.decorView.setBackgroundColor(
             getColor(if (dark) R.color.window_background_dark else R.color.window_background_light),
         )
-        deepLink = intent?.data
+        deepLink = if (savedInstanceState == null) {
+            linkFromIntent(intent)
+        } else {
+            savedInstanceState.getString(STATE_DEEP_LINK)?.toUri()
+        }
         tap = tapFromIntent(intent)
         val container = (application as DorsalApplication).container
         setContent {
@@ -58,9 +64,21 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        deepLink = intent.data
+        // A notification tap or the launcher icon carries no link and answers no question.
+        linkFromIntent(intent)?.let { deepLink = it }
         tap = tapFromIntent(intent)
     }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(STATE_DEEP_LINK, deepLink?.toString())
+    }
+
+    // The recent apps replay the intent that first opened the app, link included, long after the
+    // user answered it.
+    private fun linkFromIntent(intent: Intent?): Uri? = intent
+        ?.takeIf { it.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0 }
+        ?.data
 
     private fun tapFromIntent(intent: Intent?): NotificationTap? {
         intent?.getStringExtra(EXTRA_SESSION_ID)?.let { return NotificationTap.Session(it) }
@@ -69,6 +87,8 @@ class MainActivity : ComponentActivity() {
     }
 
     companion object {
+        private const val STATE_DEEP_LINK = "deepLink"
+
         /** The intent extras the notifications' taps carry (R-1.6, N.2). */
         const val EXTRA_SESSION_ID = "io.lakio.dorsal.EXTRA_SESSION_ID"
         const val EXTRA_PROJECT_ID = "io.lakio.dorsal.EXTRA_PROJECT_ID"

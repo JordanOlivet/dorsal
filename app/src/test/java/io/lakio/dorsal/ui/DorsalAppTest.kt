@@ -1,11 +1,15 @@
 package io.lakio.dorsal.ui
 
 import android.net.Uri
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -17,6 +21,8 @@ import io.lakio.dorsal.AppContainer
 import io.lakio.dorsal.NotificationTap
 import io.lakio.dorsal.data.FakeCredentialVault
 import java.util.Base64
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -63,12 +69,88 @@ class DorsalAppTest {
     }
 
     @Test
-    fun `a pairing link handed over by the system pairs and opens the dashboard`() {
-        composeRule.setContent {
-            DorsalApp(pairableContainer(), deepLink = Uri.parse(pairingLink()))
-        }
+    fun `a pairing link handed over by the system pairs nothing before the user confirms`() {
+        val app = pairableContainer()
+        openWithLink(app)
+
+        composeRule.onNodeWithText("Orca at 127.0.0.1").assertIsDisplayed()
+        composeRule.onNodeWithText("ws://127.0.0.1:1").assertIsDisplayed()
+        val warning = composeRule.onNodeWithText("Pair only if you opened this link yourself", substring = true)
+            .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val host = composeRule.onNodeWithText("Orca at 127.0.0.1").fetchSemanticsNode().boundsInRoot
+        assertTrue("the address stands above the warning and can push it away", warning.bottom <= host.top)
+        assertNothingPaired(app)
+    }
+
+    @Test
+    fun `a confirmed pairing link pairs and opens the dashboard`() {
+        val app = pairableContainer()
+        openWithLink(app)
+
+        composeRule.onNodeWithTag("pairingLinkConfirm").performClick()
 
         composeRule.onNodeWithText("Needs you").assertIsDisplayed()
+        assertEquals("dev-1", app.settings.settings.value.activeSource)
+        assertNull("the paired link still stands", pendingLink)
+    }
+
+    @Test
+    fun `a declined pairing link leaves the app as it was`() {
+        val app = pairableContainer()
+        openWithLink(app)
+
+        composeRule.onNodeWithTag("pairingLinkCancel").performClick()
+
+        composeRule.onNodeWithText("Try the demo").assertIsDisplayed()
+        assertNothingPaired(app)
+        assertNull("the declined link still stands", pendingLink)
+    }
+
+    @Test
+    fun `a link the vault refuses to seal says why and pairs nothing`() {
+        val app = AppContainer(
+            RuntimeEnvironment.getApplication().filesDir,
+            vault = FakeCredentialVault().apply { sealFails = true },
+        )
+        openWithLink(app)
+
+        composeRule.onNodeWithTag("pairingLinkConfirm").performClick()
+
+        composeRule.onNodeWithTag("pairingLinkError").assertIsDisplayed()
+        assertNothingPaired(app)
+    }
+
+    @Test
+    fun `a link that is no pairing offer is dropped without a question`() {
+        val app = pairableContainer()
+        openWithLink(app, Uri.parse("orca://pair?code=nothing"))
+
+        composeRule.onNodeWithText("Try the demo").assertIsDisplayed()
+        assertTrue(composeRule.onAllNodesWithTag("pairingLinkConfirm").fetchSemanticsNodes().isEmpty())
+        assertNull("the unreadable link still stands", pendingLink)
+    }
+
+    @Test
+    fun `a pairing link that would replace a saved instance names it`() {
+        val app = pairableContainer()
+        app.pairing.pair(pairingLink())
+        app.instances.upsert(app.instances.instances.value.single().copy(name = "My desktop"))
+        openWithLink(app)
+
+        composeRule.onNodeWithText("replaces the saved instance \"My desktop\"", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun `a second pairing link asks afresh, without the first one's error`() {
+        val vault = FakeCredentialVault().apply { sealFails = true }
+        openWithLink(AppContainer(RuntimeEnvironment.getApplication().filesDir, vault = vault))
+        composeRule.onNodeWithTag("pairingLinkConfirm").performClick()
+        composeRule.onNodeWithTag("pairingLinkError").assertIsDisplayed()
+
+        pendingLink = Uri.parse(pairingLink(token = "tok-2"))
+
+        composeRule.onNodeWithTag("pairingLinkConfirm").assertIsDisplayed()
+        assertTrue(composeRule.onAllNodesWithTag("pairingLinkError").fetchSemanticsNodes().isEmpty())
     }
 
     @Test
@@ -149,10 +231,27 @@ class DorsalAppTest {
         composeRule.onNodeWithText("Launch agents").assertIsDisplayed()
     }
 
+    // The link the activity holds, cleared once the app has handled it.
+    private var pendingLink by mutableStateOf<Uri?>(null)
+
+    private fun openWithLink(app: AppContainer, link: Uri = Uri.parse(pairingLink())) {
+        pendingLink = link
+        composeRule.setContent {
+            DorsalApp(app, deepLink = pendingLink, onDeepLinkHandled = { pendingLink = null })
+        }
+        composeRule.waitForIdle()
+    }
+
+    private fun assertNothingPaired(app: AppContainer) {
+        assertEquals(emptyList<String>(), app.instances.instances.value.map { it.id })
+        assertNull(app.settings.settings.value.activeSource)
+        assertNull(app.credentials.token("dev-1"))
+    }
+
     /** A pairing offer for a host that refuses at once: the walk never waits on its connection. */
-    private fun pairingLink(): String {
+    private fun pairingLink(token: String = "tok"): String {
         val hostKey = Base64.getEncoder().encodeToString(ByteArray(32) { it.toByte() })
-        val offer = """{"v":2,"endpoint":"ws://127.0.0.1:1","deviceToken":"tok","publicKeyB64":"$hostKey","pairedDeviceId":"dev-1"}"""
+        val offer = """{"v":2,"endpoint":"ws://127.0.0.1:1","deviceToken":"$token","publicKeyB64":"$hostKey","pairedDeviceId":"dev-1"}"""
         return "orca://pair?code=${Base64.getUrlEncoder().encodeToString(offer.toByteArray(Charsets.UTF_8))}"
     }
 }

@@ -100,7 +100,7 @@ class SettingsViewModel(
             ?: return "the instance is gone; pair with it again"
         val trimmed = endpoint.trim()
         if (!isValidEndpoint(trimmed)) {
-            return "the endpoint is not a ws:// or wss:// address with a host"
+            return "the endpoint must be a ws:// or wss:// address with a host: no user name, no accent, 300 characters at most"
         }
         instances.upsert(instance.copy(endpoint = trimmed))
         return null
